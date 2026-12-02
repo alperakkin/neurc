@@ -305,3 +305,29 @@ void mat_slice_cols(const Matrix *src, Matrix *dest, uint32_t start_col, uint32_
         );
     }
 }
+void mat_gather_rows(const Matrix *src, Matrix *dest, const uint32_t *indices, uint32_t count)
+{
+    assert_matrixes_have_identical_shape(src, dest);
+
+    for(uint32_t i=0; i<count; i++) {
+        if (indices[i] >= src->row_size) panic("Could not gather indices", NEURC_INDEX_ERROR);
+    
+       memcpy(dest->data + (size_t)i * dest->col_size,
+       src->data + (size_t)indices[i] * src->col_size,
+       sizeof(m_double) * src->col_size);
+    }
+}
+
+void mat_one_hot(const Matrix *labels, Matrix *dest, uint32_t num_classes)
+{
+    assert_matrix_is_allocated(labels);
+    assert_matrix_is_allocated(dest);
+    if(labels->col_size != 1) panic("Label columns size must be 1", NEURC_INCORRECT_SIZE);
+    if(dest->row_size != labels->row_size || dest->col_size != num_classes) panic("Both matrices must have same size", NEURC_INCORRECT_SIZE);
+    for(uint32_t i=0; i<labels->row_size; i++)
+    {
+        uint32_t c = (uint32_t)get_element(labels, i, 0);
+        if (c >= num_classes) panic("Cell value must be higher than number classes", NEURC_INCORRECT_ARGS);
+        set_element(1.0, dest, i, c);
+    }
+}

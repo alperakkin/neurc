@@ -140,8 +140,8 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size,
         network->batch_size = configured_batch;
         network->loss = epoch_loss / (m_double)batch_count;
 
-        if (epoch % 100 == 0)
-            print_layer(network->layers[network->length - 1], epoch, epoch_size, network->loss, false);
+        
+        print_layer(network->layers[network->length - 1], epoch, epoch_size, network->loss, false);
     }
 
     
@@ -149,17 +149,91 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size,
     mat_destroy(target);
 }
 
-void predict(Network *network, Matrix *input)
+Matrix *predict(Network *network, Matrix *input)
 {
-    
+    if (network == NULL || network->length == 0)
+        panic("Predict: network has no layers", NEURC_ALLOC_ERROR);
+    assert_matrix_is_allocated(input);
+
     for (uint32_t index = 0; index < network->length; index++)
     {
-        if (index == 0) 
+        if (index == 0)
             forward(network->layers[index], input, FORWARD_PREDICT);
         else
             forward(network->layers[index], network->layers[index - 1]->post_activation, FORWARD_PREDICT);
     }
-  
-    printf("Prediction:\n");
-    mat_print_limit(network->layers[network->length - 1]->post_activation, input->row_size);
+
+    Matrix *output = network->layers[network->length - 1]->post_activation;
+
+    if (output->row_size != input->row_size)
+        panic("Predict: output rows do not match input rows", NEURC_INCORRECT_SHAPE);
+
+    return output;
+}
+
+m_double evaluate_mse(Network *network, const Matrix *x, const Matrix *y)
+{
+
+
+    Matrix *pred = predict(network, x);
+    assert_matrixes_have_identical_shape(pred, y);
+    m_double sum_of = 0;
+    for(uint32_t i=0; i< pred->row_size; i++)
+    {
+        for(uint32_t j=0; j< pred->col_size; j++)
+        {
+            m_double diff = get_element(pred, i, j) - get_element(y, i, j);
+            sum_of += diff * diff;
+        }
+    }
+    return sum_of / get_size(y);
+
+}
+
+m_double evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y,m_double threshold)
+{
+    Matrix *pred = predict(network, x);
+    assert_matrixes_have_identical_shape(pred, y);
+    uint32_t correct = 0;
+
+    for (uint32_t i = 0; i < pred->row_size; i++)
+    {
+        m_double p = get_element(pred, i, 0);
+        m_double t = get_element(y, i, 0);
+
+        uint32_t pred_class = (p >= threshold) ? 1 : 0;
+        uint32_t true_class = (t >= threshold) ? 1 : 0;
+
+        if (pred_class == true_class)
+            correct++;
+    }
+
+    return (m_double)correct / (m_double)pred->row_size;
+
+}
+
+static uint32_t argmax_row(const Matrix *m, uint32_t row)
+{
+    uint32_t best = 0;
+    m_double best_val = get_element(m, row, 0);
+    for (uint32_t c = 1; c < m->col_size; c++)
+    {
+        m_double v = get_element(m, row, c);
+        if (v > best_val) { best_val = v; best = c; }
+    }
+    return best;
+}
+
+m_double evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix *y)
+{
+    Matrix *pred = predict(network, x);
+    assert_matrixes_have_identical_shape(pred, y);
+
+    uint32_t correct = 0;
+    for (uint32_t i = 0; i < pred->row_size; i++)
+    {
+        if (argmax_row(pred, i) == argmax_row(y, i))
+            correct++;
+    }
+    return (m_double)correct / (m_double)pred->row_size;
 }

@@ -35,8 +35,9 @@ typedef struct {
 
 void parse_row_to_buffer(m_double **buffer,uint32_t *rows,uint32_t *cols,uint32_t *row_cap,char *line_buf,char delimiter,  NormalizerFunc normalizer);
 Dataset *load_from_csv(char *path, bool has_header, char delimiter, NormalizerFunc normalizer);
-DataLoader *create_dataloader(char *path);
+DataLoader *create_dataloader(char *path, u_int32_t label_col,bool one_hot, uint32_t num_classes, m_double x_scale);
 void destroy_dataloader(DataLoader *dl);
 void destroy_dataset(Dataset *ds);
+void shuffle_indices(uint32_t *indices, uint32_t n);
 
 #endif

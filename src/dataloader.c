@@ -5,7 +5,27 @@
 #include "dashboard.h"
 #include "normalization.h"
 
-DataLoader *create_dataloader(char *path)
+
+
+void shuffle_indices(uint32_t *indices, uint32_t n)
+{
+
+        if (n==0) return;
+
+        for (uint32_t i=0; i<n; i++) indices[i] = i;
+
+          
+        for (uint32_t i = n - 1; i > 0; i--)
+        {
+            uint32_t j = rand() % (i + 1);   
+            uint32_t tmp = indices[i];
+            indices[i] = indices[j];
+            indices[j] = tmp;
+        }
+
+}
+
+DataLoader *create_dataloader(char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_double x_scale)
 {
     DataLoader *dl = calloc(1, sizeof(DataLoader));
     NormalizerFunc norm = {
@@ -19,35 +39,77 @@ DataLoader *create_dataloader(char *path)
     uint32_t test_row_count =  ds->matrix->row_size - train_row_count;
     uint32_t x_col_size = ds->matrix->col_size-1;
     uint32_t y_col_size =  1;
-
+    uint32_t x_start_col = (label_col == 0) ? 1 : 0;
 
     Matrix *full_x = mat_create(ds->matrix->row_size, x_col_size, NULL);
     Matrix *full_y = mat_create(ds->matrix->row_size, y_col_size, NULL);
     if (!full_x || !full_y) panic("Test train split error", NEURC_ALLOC_ERROR);
-    mat_slice_cols(ds->matrix, full_x, 0, x_col_size);
-    mat_slice_cols(ds->matrix, full_y, x_col_size, y_col_size);
+
+    mat_slice_cols(ds->matrix, full_x, x_start_col, x_col_size);
+    mat_slice_cols(ds->matrix, full_y, label_col, y_col_size);
+    
+    if (x_scale != 1.0) mat_multiply_scalar(full_x, x_scale);
+    
+    
+
+    u_int32_t *indices = malloc(sizeof(uint32_t) * ds->matrix->row_size);
+    shuffle_indices(indices, ds->matrix->row_size);
+    Matrix *shuffled_x = mat_create(ds->matrix->row_size, x_col_size, NULL);
+    Matrix *shuffled_y = mat_create(ds->matrix->row_size, y_col_size, NULL);
+    
+    mat_gather_rows(full_x, shuffled_x, indices, ds->matrix->row_size);
+    mat_gather_rows(full_y, shuffled_y, indices, ds->matrix->row_size);
+    
+
+    Matrix *final_y = shuffled_y;
+    Matrix *onehot_y = NULL;
+    if (one_hot) // selects only one of the outputs
+    {
+        if (num_classes < 2) panic("one_hot requires num_classes >= 2", NEURC_INCORRECT_ARGS);
+
+
+    
+        onehot_y = mat_create(ds->matrix->row_size, num_classes, NULL);
+        mat_one_hot(shuffled_y, onehot_y, num_classes);
+        final_y = onehot_y;
+        
+
+    }
+
+    
+    
+
+    
+    mat_destroy(full_x);
+    mat_destroy(full_y);
+
+
+
+
+
+
+
 
     Matrix *train_x = mat_create(train_row_count,x_col_size, NULL);
-    Matrix *train_y = mat_create(train_row_count,y_col_size, NULL);
+    Matrix *train_y = mat_create(train_row_count,final_y->col_size, NULL);
     Matrix *test_x = mat_create(test_row_count,x_col_size, NULL);
-    Matrix *test_y = mat_create(test_row_count,y_col_size, NULL);
+    Matrix *test_y = mat_create(test_row_count,final_y->col_size, NULL);
     if (!train_x || !train_y || !test_x || !test_y) panic("Test train split error", NEURC_ALLOC_ERROR);
 
-    mat_slice_rows(full_x, train_x, 0, train_row_count);
-    mat_slice_rows(full_y, train_y, 0, train_row_count);
-    mat_slice_rows(full_x, test_x, train_row_count, test_row_count);
-    mat_slice_rows(full_y, test_y, train_row_count, test_row_count);
+    mat_slice_rows(shuffled_x, train_x, 0, train_row_count);
+    mat_slice_rows(final_y, train_y, 0, train_row_count);
+    mat_slice_rows(shuffled_x, test_x, train_row_count, test_row_count);
+    mat_slice_rows(final_y, test_y, train_row_count, test_row_count);
 
     dl->train_x = train_x;
     dl->train_y = train_y;
     dl->test_x = test_x;
     dl->test_y = test_y;
 
-
-
-    mat_destroy(full_x);
-    mat_destroy(full_y);
- 
+    free(indices);
+    mat_destroy(shuffled_x);
+    mat_destroy(shuffled_y);
+    mat_destroy(onehot_y);
     destroy_dataset(ds);
     return dl;
 }

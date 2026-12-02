@@ -218,9 +218,17 @@ void backward(Layer *layer, Matrix *gradient)
     assert_matrix_is_allocated(gradient);
     assert_matrix_size(gradient, layer->batch_size, layer->output_count);
    
-    mat_copy(layer->pre_activation, layer->delta);
-    map(layer->delta, layer->derivative_function);
-    hadamard(layer->delta, gradient);
+    if (layer->activation_type == SOFTMAX)
+    {
+        // softmax + cross-entropy: gradient zaten (tahmin - hedef)
+        mat_copy(gradient, layer->delta);
+    }
+    else
+    {
+        mat_copy(layer->pre_activation, layer->delta);
+        map(layer->delta, layer->derivative_function);
+        hadamard(layer->delta, gradient);
+    }
 
     compute_weights_gradient(layer);
     compute_bias_gradient(layer);

@@ -22,6 +22,7 @@ m_double mean_square_error(Matrix *output, Matrix *target)
 
 void gradient_loss(Matrix *output, Matrix *target, Matrix *gradient)
 {
+
     assert_matrix_is_allocated(output);
     assert_matrix_is_allocated(target);
     assert_matrix_is_allocated(gradient);
