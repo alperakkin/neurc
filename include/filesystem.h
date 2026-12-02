@@ -11,6 +11,9 @@
 #define VERSION 1
 #define BYTE_ORDER_MARK 0x01020304
 
+typedef enum {
+    CSV
+} FileType;
 
 typedef struct {
     char signature[4];

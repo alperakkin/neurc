@@ -16,7 +16,7 @@ Matrix *mat_create(uint32_t rows, uint32_t cols,const m_double *data)
 {
 
     if(rows==0 || cols==0) panic("Create Matrix", NEURC_INCORRECT_SHAPE); 
-    if (rows * cols > UINT32_MAX) panic("Create Matrix", NEURC_INCORRECT_SIZE);
+    if ((uint64_t)rows * cols > UINT32_MAX) panic("Create Matrix", NEURC_INCORRECT_SIZE);
        
     Matrix *matrix = calloc(1, sizeof(Matrix));
     if (matrix == NULL) panic("Create Matrix:", NEURC_ALLOC_ERROR);
@@ -25,7 +25,10 @@ Matrix *mat_create(uint32_t rows, uint32_t cols,const m_double *data)
     matrix->col_size = cols;
     matrix->row_size = rows;
     matrix->data = calloc(cols*rows, sizeof(m_double));
+    if(!matrix->data) panic("Matrix data could not be assigned", NEURC_ALLOC_ERROR);
     if (data != NULL) memcpy(matrix->data, data, sizeof(m_double)*get_size(matrix));
+    
+    
     return matrix;
 
 }
@@ -40,7 +43,7 @@ void mat_copy(const Matrix *src, Matrix *dest)
 
 }
 
-void fill(Matrix *m, double val)
+void fill(Matrix *m, m_double val)
 {
     assert_matrix_is_allocated(m);
 
@@ -272,7 +275,7 @@ void mat_slice_rows(const Matrix *src, Matrix *dest, uint32_t start_row, uint32_
     assert_matrix_is_allocated(src);
     assert_matrix_is_allocated(dest);
     if (src->col_size != dest->col_size) panic("Slice Matrix Cols", NEURC_INCORRECT_SHAPE);
-    if (start_row + row_count > src->row_size || row_count > dest->row_size) 
+    if ((uint64_t)start_row + row_count > src->row_size || row_count > dest->row_size) 
         panic("Slice Matrix Bounds", NEURC_INCORRECT_SIZE);
 
     memcpy(
@@ -280,4 +283,25 @@ void mat_slice_rows(const Matrix *src, Matrix *dest, uint32_t start_row, uint32_
         src->data + (start_row * src->col_size),
         sizeof(m_double) * row_count * src->col_size
     );
+}
+
+void mat_slice_cols(const Matrix *src, Matrix *dest, uint32_t start_col, uint32_t col_count)
+{
+    assert_matrix_is_allocated(src);
+    assert_matrix_is_allocated(dest);
+
+    if (src->row_size != dest->row_size || dest->col_size != col_count)
+        panic("Slice Matrix Cols Shape", NEURC_INCORRECT_SHAPE);
+
+    if ((uint64_t)start_col + col_count > src->col_size)
+        panic("Slice Matrix Cols Bounds", NEURC_INCORRECT_SIZE);
+
+    for (uint32_t row = 0; row < src->row_size; row++)
+    {
+        memcpy(
+            dest->data + (size_t)row * dest->col_size,
+            src->data + (size_t)row * src->col_size + start_col,
+            sizeof(m_double) * col_count
+        );
+    }
 }
