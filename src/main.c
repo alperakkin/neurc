@@ -31,8 +31,12 @@ void run_train(const char *model_path, const char *train_csv_path, uint32_t epoc
     add_layer(network, (Shape){.input = 784, .output = 64}, RELU);
     add_layer(network, (Shape){.input = 64, .output = 10}, SOFTMAX);
     set_batch_size(network, 64);
-    Optimizer opt = {.beta=0, .learning_rate=lr, .type=OPT_SGD};
-    set_optimizer(network, &opt);
+    Optimizer *opt = malloc(sizeof(Optimizer));
+    opt->beta = .9;
+    opt->learning_rate = lr;
+    opt->type = OPT_MOMENTUM;
+
+    set_optimizer(network, opt);
 
     m_float x_scale = 1.0 / 255.0;
     bool onehot = true;
@@ -47,8 +51,6 @@ void run_train(const char *model_path, const char *train_csv_path, uint32_t epoc
 
     train(network, dl->train_x, dl->train_y, epochs);
 
-    Matrix *pred = predict(network, dl->test_x);
-    mat_print_limit(pred, 0);
 
     m_float loss = evaluate_mse(network, dl->test_x, dl->test_y);
     printf("Test Loss: %f\n", loss);
@@ -60,7 +62,6 @@ void run_train(const char *model_path, const char *train_csv_path, uint32_t epoc
     save_model(model_path, network);
     printf("Model saved to: %s\n", model_path);
 
-    mat_destroy(pred); 
     destroy_dataloader(dl);
     destroy_network(network);
 }
@@ -108,7 +109,6 @@ void run_predict(const char *model_path, const char *csv_path) {
     printf("The selected number is %d\n", max_index);
 
     mat_destroy(single_x);
-    mat_destroy(pred);
     destroy_network(network);
 }
 

@@ -153,12 +153,12 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
         double elapsed_seconds = (current_time.tv_sec - start_time.tv_sec) +
                                  (current_time.tv_nsec - start_time.tv_nsec) / 1e9;
         
-        print_layer(network->layers[network->length - 1], epoch, epoch_size, network->loss, elapsed_seconds, false);
+        print_layer(network->layers[network->length - 1],network->optimizer, epoch, epoch_size, network->loss, elapsed_seconds, false);
+        
     }
 
     printf("\033[?25h");
-    mat_destroy(input);
-    mat_destroy(target);
+
 }
 
 Matrix *predict(Network *network, const Matrix *input)

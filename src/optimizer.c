@@ -2,8 +2,10 @@
 #include "errors.h"
 
 
+
 void sgd_and_momentum_optimization(const Optimizer *opt, Layer *layer)
 {
+
     m_float scaled_lr = opt->learning_rate / (m_float)layer->batch_size;
 
     mat_multiply_scalar(layer->vW, opt->beta);

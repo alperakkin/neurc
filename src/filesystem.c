@@ -2,7 +2,9 @@
 #include "filesystem.h"
 
 #include <stdio.h>
-
+#include <stdlib.h>
+#include <string.h>
+#include "network.h"
 
 void get_path(char *model_path, uint32_t path_size, const char *model_name)
 {
@@ -18,73 +20,83 @@ void get_path(char *model_path, uint32_t path_size, const char *model_name)
     }
 }
 
-void save_model(const char* model_name, Network *network)
+void save_model(const char *model_name, Network *network)
 {
+    if (network == NULL || network->optimizer == NULL) {
+        panic("Invalid network or optimizer", NEURC_INCORRECT_ARGS);
+    }
+
     char model_path[256];
     get_path(model_path, sizeof(model_path), model_name);
+
     ModelHeader header = {
         .byte_order_mark = BYTE_ORDER_MARK,
         .m_float_size = sizeof(m_float),
         .layer_length = network->length,
         .total_epochs = network->epoch_size,
     };
-    
+
     memcpy(header.signature, FILE_SIGNATURE, SIG_LEN);
     header.version = VERSION;
 
-
     FILE *fp = fopen(model_path, "wb");
-    if (fp == NULL) panic("Model file could not be created", NEURC_ALLOC_ERROR);
+    if (fp == NULL) {
+        panic("Model file could not be created", NEURC_ALLOC_ERROR);
+    }
 
-    fwrite(&header.signature, sizeof(header.signature), 1, fp);
+    uint32_t opt_type = (uint32_t)network->optimizer->type;
+
+    fwrite(header.signature, sizeof(header.signature), 1, fp);
     fwrite(&header.version, sizeof(header.version), 1, fp);
     fwrite(&header.byte_order_mark, sizeof(header.byte_order_mark), 1, fp);
     fwrite(&header.m_float_size, sizeof(header.m_float_size), 1, fp);
-    if(sizeof(network->length) > sizeof(uint32_t)) panic("Network has to many layers.", NEURC_TYPE_ERROR);
     fwrite(&header.layer_length, sizeof(header.layer_length), 1, fp);
     fwrite(&header.total_epochs, sizeof(header.total_epochs), 1, fp);
-    //start layers
-    for(uint32_t index=0; index<network->length; index++)
-    {
-        //input_count
-        fwrite(&network->layers[index]->input_count, sizeof(uint32_t), 1, fp);
-        //output_count
-        fwrite(&network->layers[index]->output_count, sizeof(uint32_t), 1, fp);
-        //activation_type
-        fwrite(&network->layers[index]->activation_type, sizeof(uint32_t), 1, fp);
-        // weight_row_size
-        fwrite(&network->layers[index]->weights->row_size, sizeof(uint32_t), 1, fp);
-        // weight_col_size
-        fwrite(&network->layers[index]->weights->col_size, sizeof(uint32_t), 1, fp);
-        // weight data
-        for(uint32_t w_index=0; w_index < get_size(network->layers[index]->weights); w_index++)
-        {
-            fwrite(&network->layers[index]->weights->data[w_index], sizeof(m_float),1, fp);
-        }
-        // bias_row_size
-        fwrite(&network->layers[index]->bias->row_size, sizeof(uint32_t), 1, fp);
-        // bias_col_size
-        fwrite(&network->layers[index]->bias->col_size, sizeof(uint32_t), 1, fp);
-        // bias data
-        for(uint32_t w_index=0; w_index < get_size(network->layers[index]->bias); w_index++)
-        {
-            fwrite(&network->layers[index]->bias->data[w_index], sizeof(m_float),1, fp);
-        }
+    fwrite(&opt_type, sizeof(uint32_t), 1, fp);
+    fwrite(&network->optimizer->beta, sizeof(m_float), 1, fp);
+    fwrite(&network->optimizer->beta2, sizeof(m_float), 1, fp);
+    fwrite(&network->optimizer->learning_rate, sizeof(m_float), 1, fp);
 
+    for (uint32_t index = 0; index < network->length; index++) {
+        Layer *layer = network->layers[index];
 
+        fwrite(&layer->input_count, sizeof(uint32_t), 1, fp);
+        fwrite(&layer->output_count, sizeof(uint32_t), 1, fp);
+        fwrite(&layer->activation_type, sizeof(uint32_t), 1, fp);
+
+        fwrite(&layer->weights->row_size, sizeof(uint32_t), 1, fp);
+        fwrite(&layer->weights->col_size, sizeof(uint32_t), 1, fp);
+        size_t w_size = get_size(layer->weights);
+        fwrite(layer->weights->data, sizeof(m_float), w_size, fp);
+
+        fwrite(&layer->bias->row_size, sizeof(uint32_t), 1, fp);
+        fwrite(&layer->bias->col_size, sizeof(uint32_t), 1, fp);
+        size_t b_size = get_size(layer->bias);
+        fwrite(layer->bias->data, sizeof(m_float), b_size, fp);
     }
-    char footer[4];
-    memcpy(footer, FILE_FOOTER, SIG_LEN);
-    fwrite(footer, sizeof(footer),1, fp);
-   
-    fclose(fp);
 
+    char footer[SIG_LEN];
+    memcpy(footer, FILE_FOOTER, SIG_LEN);
+    fwrite(footer, sizeof(footer), 1, fp);
+
+    if (ferror(fp)) {
+        fclose(fp);
+        panic("Failed to write model data to file", NEURC_FILE_ERROR);
+    }
+
+    fclose(fp);
 }
-Network *load_model(const char* model_name){
+
+Network *load_model(const char *model_name)
+{
     Network *network = create_network();
-    if (network == NULL) panic("Failed to allocate network", NEURC_ALLOC_ERROR);
+    if (network == NULL) {
+        panic("Failed to allocate network", NEURC_ALLOC_ERROR);
+    }
+
     char model_path[256];
-    get_path(model_path,sizeof(model_path), model_name);
+    get_path(model_path, sizeof(model_path), model_name);
+
     FILE *fp = fopen(model_path, "rb");
     if (fp == NULL) {
         panic("Model file could not be opened", NEURC_FILE_ERROR);
@@ -92,9 +104,14 @@ Network *load_model(const char* model_name){
 
     ModelHeader header = {0};
 
-    if (fread(&header.signature, sizeof(header.signature), 1, fp) != 1) {
+    if (fread(header.signature, sizeof(header.signature), 1, fp) != 1) {
         fclose(fp);
         panic("Failed to read file signature", NEURC_FILE_ERROR);
+    }
+
+    if (memcmp(header.signature, FILE_SIGNATURE, SIG_LEN) != 0) {
+        fclose(fp);
+        panic("Invalid file format [signature]", NEURC_FILE_ERROR);
     }
 
     if (fread(&header.version, sizeof(header.version), 1, fp) != 1) {
@@ -102,24 +119,21 @@ Network *load_model(const char* model_name){
         panic("Failed to read file version", NEURC_FILE_ERROR);
     }
 
-
-    if (memcmp(header.signature, FILE_SIGNATURE, 4) != 0) {
+    if (header.version != VERSION) {
         fclose(fp);
-        panic("Invalid file format [signature]", NEURC_FILE_ERROR);
+        panic("Invalid file format [version]", NEURC_FILE_ERROR);
     }
-
 
     if (fread(&header.byte_order_mark, sizeof(header.byte_order_mark), 1, fp) != 1) {
         fclose(fp);
         panic("Failed to read file byte order", NEURC_FILE_ERROR);
     }
 
-
     if (header.byte_order_mark != (uint32_t)BYTE_ORDER_MARK) {
         fclose(fp);
         panic("Invalid file format [byte order]", NEURC_FILE_ERROR);
     }
-    
+
     if (fread(&header.m_float_size, sizeof(header.m_float_size), 1, fp) != 1) {
         fclose(fp);
         panic("Failed to read file data type", NEURC_FILE_ERROR);
@@ -132,161 +146,130 @@ Network *load_model(const char* model_name){
 
     if (fread(&header.layer_length, sizeof(header.layer_length), 1, fp) != 1) {
         fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
+        panic("Failed to read layer length", NEURC_FILE_ERROR);
     }
-
 
     if (fread(&header.total_epochs, sizeof(header.total_epochs), 1, fp) != 1) {
         fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
-    }
-
-    if (sizeof(header.total_epochs) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [total_epochs]", NEURC_FILE_ERROR);
+        panic("Failed to read total epochs", NEURC_FILE_ERROR);
     }
 
     network->epoch_size = header.total_epochs;
 
-    //start layers
-    for(uint32_t index=0; index<header.layer_length; index++)
-    {
-        //input_count
+    uint32_t opt_type_u32;
+    if (fread(&opt_type_u32, sizeof(uint32_t), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read file optimizer type", NEURC_FILE_ERROR);
+    }
+
+    m_float beta;
+    if (fread(&beta, sizeof(beta), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read file optimizer beta", NEURC_FILE_ERROR);
+    }
+
+    m_float beta2;
+    if (fread(&beta2, sizeof(beta2), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read file optimizer beta2", NEURC_FILE_ERROR);
+    }
+
+    m_float learning_rate;
+    if (fread(&learning_rate, sizeof(learning_rate), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read file optimizer learning rate", NEURC_FILE_ERROR);
+    }
+
+    Optimizer *opt = malloc(sizeof(Optimizer));
+     
+    opt->type = (OptimizerType)opt_type_u32;
+    opt->beta = beta;
+    opt->beta2 = beta2;
+    opt->learning_rate = learning_rate;
+  
+
+    set_optimizer(network, opt);
+
+    for (uint32_t index = 0; index < header.layer_length; index++) {
         uint32_t input_count;
         if (fread(&input_count, sizeof(input_count), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
+            fclose(fp);
+            panic("Failed to read layer input_count", NEURC_FILE_ERROR);
         }
 
-        if (sizeof(input_count) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [layer->input_count]", NEURC_FILE_ERROR);
-        }
-
-
-
-        //output_count
         uint32_t output_count;
         if (fread(&output_count, sizeof(output_count), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
+            fclose(fp);
+            panic("Failed to read layer output_count", NEURC_FILE_ERROR);
         }
 
-        if (sizeof(output_count) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [layer->output_count]", NEURC_FILE_ERROR);
-        }
-        //activation_type
         uint32_t activation;
         if (fread(&activation, sizeof(activation), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
+            fclose(fp);
+            panic("Failed to read layer activation", NEURC_FILE_ERROR);
         }
 
-        if (sizeof(activation) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [layer->activation]", NEURC_FILE_ERROR);
-        }
-        // weight_row_size
         uint32_t row_size;
         if (fread(&row_size, sizeof(row_size), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
+            fclose(fp);
+            panic("Failed to read weight row_size", NEURC_FILE_ERROR);
         }
 
-        if (sizeof(row_size) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [layer->weight->row_size]", NEURC_FILE_ERROR);
-        }
-        // weight_col_size
         uint32_t col_size;
         if (fread(&col_size, sizeof(col_size), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
-        }
-
-        if (sizeof(col_size) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [layer->weight->col_size]", NEURC_FILE_ERROR);
-        }
-  
-        
-        add_layer(network,(Shape){.input=input_count,  .output=output_count}, activation);
-        
-        
-        // weight data
-        for(uint32_t w_index=0;w_index<row_size*col_size;w_index++)
-        {
-            m_float w;
-            if (fread(&w, sizeof(m_float), 1, fp) != 1) {
             fclose(fp);
-            panic("Failed to read file data type", NEURC_FILE_ERROR);
-            }
-
-            if (sizeof(w) != sizeof(m_float)) {
-                fclose(fp);
-                panic("Invalid file format [layer->w]", NEURC_FILE_ERROR);
-            }
-
-            network->layers[index]->weights->data[w_index] = w;
+            panic("Failed to read weight col_size", NEURC_FILE_ERROR);
         }
 
-        // bias_row
+        add_layer(network, (Shape){.input = input_count, .output = output_count}, activation);
+
+        Matrix *weights = network->layers[index]->weights;
+        if (weights->row_size != row_size || weights->col_size != col_size) {
+            fclose(fp);
+            panic("Invalid file format [weight dimensions mismatch]", NEURC_FILE_ERROR);
+        }
+
+        size_t w_total = (size_t)row_size * col_size;
+        if (fread(weights->data, sizeof(m_float), w_total, fp) != w_total) {
+            fclose(fp);
+            panic("Failed to read weight data", NEURC_FILE_ERROR);
+        }
+
         if (fread(&row_size, sizeof(row_size), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
-        }
-
-        if (sizeof(row_size) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [layer->bias->row_size]", NEURC_FILE_ERROR);
-        }
-        // bias_col_size
-       
-        if (fread(&col_size, sizeof(col_size), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read file data type", NEURC_FILE_ERROR);
-        }
-
-        if (sizeof(col_size) != sizeof(uint32_t)) {
-        fclose(fp);
-        panic("Invalid file format [layer->weight->bias]", NEURC_FILE_ERROR);
-        }
-
-  
-        
-        // bias data
-        for(uint32_t b_index=0;b_index<row_size*col_size;b_index++)
-        {
-            m_float b;
-            if (fread(&b, sizeof(m_float), 1, fp) != 1) {
             fclose(fp);
-            panic("Failed to read file data type", NEURC_FILE_ERROR);
-            }
-
-            if (sizeof(b) != sizeof(m_float)) {
-                fclose(fp);
-                panic("Invalid file format [layer->b]", NEURC_FILE_ERROR);
-            }
-
-            network->layers[index]->bias->data[b_index] = b;
+            panic("Failed to read bias row_size", NEURC_FILE_ERROR);
         }
+
+        if (fread(&col_size, sizeof(col_size), 1, fp) != 1) {
+            fclose(fp);
+            panic("Failed to read bias col_size", NEURC_FILE_ERROR);
         }
-    
-    char footer[4];
 
-    fread(&footer, SIG_LEN, 1, fp);
-    if (memcmp(footer, FILE_FOOTER, SIG_LEN) != 0) {
-        panic("Invalid footer", NEURC_FILE_ERROR);
+        Matrix *bias = network->layers[index]->bias;
+        if (bias->row_size != row_size || bias->col_size != col_size) {
+            fclose(fp);
+            panic("Invalid file format [bias dimensions mismatch]", NEURC_FILE_ERROR);
+        }
 
+        size_t b_total = (size_t)row_size * col_size;
+        if (fread(bias->data, sizeof(m_float), b_total, fp) != b_total) {
+            fclose(fp);
+            panic("Failed to read bias data", NEURC_FILE_ERROR);
+        }
     }
-   
 
-    
+    char footer[SIG_LEN];
+    if (fread(footer, sizeof(footer), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read file footer", NEURC_FILE_ERROR);
+    }
+
+    if (memcmp(footer, FILE_FOOTER, SIG_LEN) != 0) {
+        fclose(fp);
+        panic("Invalid footer", NEURC_FILE_ERROR);
+    }
+
     fclose(fp);
 
     return network;
-
 }
-
-

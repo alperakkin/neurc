@@ -58,6 +58,7 @@ void layer_resize_batch(Layer *layer, uint32_t new_batch_size)
     layer->post_activation = mat_create(new_batch_size, layer->output_count, NULL);
     layer->delta = mat_create(new_batch_size, layer->output_count, NULL);
     layer->dX = mat_create(new_batch_size, layer->input_count, NULL);
+
 }
 
 void assign_activation(Layer *layer)
@@ -89,10 +90,7 @@ void assert_created_layer(Layer *layer)
     if(layer->weights          == NULL ||
        layer->bias             == NULL ||
        layer->dW               == NULL ||
-       layer->dB               == NULL ||
-       layer->vW               == NULL ||
-       layer->vB               == NULL
-
+       layer->dB               == NULL 
     ) {
         destroy_layer(layer);
         panic("Invalid Layer", NEURC_ALLOC_ERROR);
