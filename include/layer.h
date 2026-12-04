@@ -27,6 +27,8 @@ typedef struct {
     Matrix *dX;
     Matrix *vW;
     Matrix *vB;
+    Matrix *mW;
+    Matrix *mB;
     Activations activation_type;
     m_float (*activation_function)(m_float);
     m_float (*derivative_function)(m_float);

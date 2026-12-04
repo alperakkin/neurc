@@ -14,17 +14,19 @@
 #define DEFAULT_EPOCHS 1000
 #define DEFAULT_LR 0.05
 
+
 void print_usage(const char *prog_name) {
     printf("Usage:\n");
-    printf("  %s --train <model_save_path> <train_csv_file> [epochs] [learning_rate]\n", prog_name);
+    printf("  %s --train <modarvel_save_path> <train_csv_file> [epochs] [learning_rate] [optimizer]\n", prog_name);
     printf("  %s --predict <model_path> <csv_file>\n", prog_name);
     printf("\nExamples:\n");
     printf("  %s --train data/mnist examples/mnist/mnist_train.csv\n", prog_name);
     printf("  %s --train data/mnist examples/mnist/mnist_train.csv 1000 0.05\n", prog_name);
+    printf("  %s --train data/mnist examples/mnist/mnist_train.csv 1000 0.05 ADAM\n", prog_name);
     printf("  %s --predict data/mnist examples/mnist/test.csv\n", prog_name);
 }
 
-void run_train(const char *model_path, const char *train_csv_path, uint32_t epochs, m_float lr) {
+void run_train(const char *model_path, const char *train_csv_path, uint32_t epochs, m_float lr, OptimizerType opt_type) {
     printf("Training started (Dataset: %s, Epochs: %u, Learning Rate: %f)...\n", train_csv_path, epochs, lr);
 
     Network *network = create_network();
@@ -33,8 +35,11 @@ void run_train(const char *model_path, const char *train_csv_path, uint32_t epoc
     set_batch_size(network, 64);
     Optimizer *opt = malloc(sizeof(Optimizer));
     opt->beta = .9;
+    opt->beta2 = .999;
+    opt->t = 0;
     opt->learning_rate = lr;
-    opt->type = OPT_MOMENTUM;
+    opt->epsilon= 1e-8;
+    opt->type = opt_type;
 
     set_optimizer(network, opt);
 
@@ -121,34 +126,36 @@ int main(int argc, char **argv) {
     seed(0);
 
     if (strcmp(argv[1], "--train") == 0) {
-        if (argc != 4 && argc != 6) {
+        if (argc != 4 && argc != 7) {
             print_usage(argv[0]);
             return NEURC_INCORRECT_ARGS;
         }
 
         uint32_t epochs = DEFAULT_EPOCHS;
         m_float lr = DEFAULT_LR;
+        OptimizerType opt_type = OPT_ADAM;
 
-        if (argc == 6) {
+        if (argc == 7) {
+
             char *endptr_epoch = NULL;
             long parsed_epochs = strtol(argv[4], &endptr_epoch, 10);
-            if (*endptr_epoch != '\0' || parsed_epochs <= 0) {
-                fprintf(stderr, "Error: Invalid epochs value '%s'.\n", argv[4]);
-                return NEURC_INCORRECT_ARGS;
-            }
+            if (argv[4][0] == '\0' || *endptr_epoch != '\0' || parsed_epochs <= 0) 
+                panic("Error: Invalid epochs value", NEURC_INCORRECT_ARGS);
 
             char *endptr_lr = NULL;
             double parsed_lr = strtod(argv[5], &endptr_lr);
-            if (*endptr_lr != '\0' || parsed_lr <= 0.0) {
-                fprintf(stderr, "Error: Invalid learning rate '%s'.\n", argv[5]);
-                return NEURC_INCORRECT_ARGS;
-            }
+            if (argv[5][0] == '\0' || *endptr_lr != '\0' || parsed_lr <= 0.0) 
+                panic("Error: Invalid learning rate value", NEURC_INCORRECT_ARGS);
+
+            
 
             epochs = (uint32_t)parsed_epochs;
             lr = (m_float)parsed_lr;
+            opt_type = parse_optimizer(argv[6]);
+           
         }
 
-        run_train(argv[2], argv[3], epochs, lr);
+        run_train(argv[2], argv[3], epochs, lr, opt_type);
     } 
     else if (strcmp(argv[1], "--predict") == 0) {
         if (argc != 4) {

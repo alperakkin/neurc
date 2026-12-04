@@ -85,6 +85,10 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
 
     network->epoch_size = epoch_size;
 
+    
+    Matrix *full_batch_x  = mat_create(configured_batch, input->col_size, NULL);
+    Matrix *full_batch_y  = mat_create(configured_batch, target->col_size, NULL);
+    Matrix *full_gradient = mat_create(configured_batch, target->col_size, NULL);
 
     struct timespec start_time, current_time;
     clock_gettime(CLOCK_MONOTONIC, &start_time);
@@ -94,12 +98,13 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
         m_float epoch_loss = 0.0;
         uint32_t batch_count = 0;
 
-        
         for (uint32_t start = 0; start < total_samples; start += configured_batch)
         {
             uint32_t current_batch = (start + configured_batch <= total_samples)
                                      ? configured_batch
                                      : (total_samples - start);
+
+            bool is_partial_batch = (current_batch != configured_batch);
 
             
             if (network->layers[0]->batch_size != current_batch) {
@@ -108,9 +113,10 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
                 }
             }
 
-            Matrix *batch_x = mat_create(current_batch, input->col_size, NULL);
-            Matrix *batch_y = mat_create(current_batch, target->col_size, NULL);
-            Matrix *gradient = mat_create(current_batch, target->col_size, NULL);
+            
+            Matrix *batch_x  = is_partial_batch ? mat_create(current_batch, input->col_size, NULL)  : full_batch_x;
+            Matrix *batch_y  = is_partial_batch ? mat_create(current_batch, target->col_size, NULL) : full_batch_y;
+            Matrix *gradient = is_partial_batch ? mat_create(current_batch, target->col_size, NULL) : full_gradient;
 
             mat_slice_rows(input, batch_x, start, current_batch);
             mat_slice_rows(target, batch_y, start, current_batch);
@@ -130,6 +136,11 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
             batch_count++;
 
             
+            if (network->optimizer->type == OPT_ADAM) {
+                network->optimizer->t++;
+            }
+
+            
             for (uint32_t index = network->length; index-- > 0; )
             {
                 bool is_first_layer = (index == 0);
@@ -141,26 +152,30 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
                 optimizer_step(network->optimizer, network->layers[index]);
             }
 
-            mat_destroy(gradient);
-            mat_destroy(batch_x);
-            mat_destroy(batch_y);
+            
+            if (is_partial_batch) {
+                mat_destroy(gradient);
+                mat_destroy(batch_x);
+                mat_destroy(batch_y);
+            }
         }
 
-        
         network->batch_size = configured_batch;
         network->loss = epoch_loss / (m_float)batch_count;
         clock_gettime(CLOCK_MONOTONIC, &current_time);
         double elapsed_seconds = (current_time.tv_sec - start_time.tv_sec) +
                                  (current_time.tv_nsec - start_time.tv_nsec) / 1e9;
         
-        print_layer(network->layers[network->length - 1],network->optimizer, epoch, epoch_size, network->loss, elapsed_seconds, false);
-        
+        print_layer(network->layers[network->length - 1], network->optimizer, epoch, epoch_size, network->loss, elapsed_seconds, false);
     }
 
+    
+    mat_destroy(full_gradient);
+    mat_destroy(full_batch_x);
+    mat_destroy(full_batch_y);
+
     printf("\033[?25h");
-
 }
-
 Matrix *predict(Network *network, const Matrix *input)
 {
     if (network == NULL || network->length == 0)

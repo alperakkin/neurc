@@ -121,3 +121,4 @@ void run_predict(const char *model_path, const char *csv_path) {
     mat_destroy(pred);
     destroy_network(network);
 }
+```

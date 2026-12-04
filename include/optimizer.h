@@ -10,9 +10,12 @@ typedef struct {
     OptimizerType type;
     m_float learning_rate;
     m_float beta;      
-    m_float beta2;     
+    m_float beta2;   
+    m_float epsilon;  
+    uint32_t t;
 } Optimizer;
 
+OptimizerType parse_optimizer(const char* str);
 void optimizer_step(const Optimizer *opt, Layer *layer);
 
 #endif

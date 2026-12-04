@@ -27,6 +27,8 @@ Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations act
 
     layer->vW = mat_create(input_count, output_count, NULL);
     layer->vB = mat_create(1, output_count, NULL);
+    layer->mW = mat_create(input_count, output_count, NULL);
+    layer->mB = mat_create(1, output_count, NULL);
 
 
     layer->activation_type = activation_type;
@@ -111,6 +113,8 @@ void destroy_layer(Layer *layer)
     if(layer->dX) mat_destroy(layer->dX);
     if(layer->vW) mat_destroy(layer->vW);
     if(layer->vB) mat_destroy(layer->vB);
+    if(layer->mW) mat_destroy(layer->mW);
+    if(layer->mB) mat_destroy(layer->mB);
 
     free(layer);
 }
