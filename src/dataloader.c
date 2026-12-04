@@ -25,12 +25,12 @@ void shuffle_indices(uint32_t *indices, uint32_t n)
 
 }
 
-DataLoader *create_dataloader(char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_double x_scale)
+DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
 {
     DataLoader *dl = calloc(1, sizeof(DataLoader));
     NormalizerFunc norm = {
-        .normalization_type = M_DOUBLE,
-        .func_str = string_to_double
+        .normalization_type = M_FLOAT,
+        .func_str = string_to_m_float
     };
 
     Dataset *ds = load_from_csv(path,true,',', norm);
@@ -116,7 +116,7 @@ DataLoader *create_dataloader(char *path,  u_int32_t label_col, bool one_hot, ui
 
 
 void parse_row_to_buffer(
-    m_double **buffer,
+    m_float **buffer,
     uint32_t *rows,
     uint32_t *cols,
     uint32_t *row_cap,
@@ -133,7 +133,7 @@ void parse_row_to_buffer(
         }
         *cols = col_count;
 
-        *buffer = malloc((size_t)(*row_cap) * (*cols) * sizeof(m_double));
+        *buffer = malloc((uint32_t)(*row_cap) * (*cols) * sizeof(m_float));
         if (!*buffer) {
             panic("Parse CSV: Initial buffer allocation failed", NEURC_ALLOC_ERROR);
         }
@@ -142,7 +142,7 @@ void parse_row_to_buffer(
 
     if (*rows >= *row_cap) {
         *row_cap *= 2;
-        m_double *tmp = realloc(*buffer, (size_t)(*row_cap) * (*cols) * sizeof(m_double));
+        m_float *tmp = realloc(*buffer, (uint32_t)(*row_cap) * (*cols) * sizeof(m_float));
         if (!tmp) {
             free(*buffer);
             *buffer = NULL;
@@ -162,7 +162,7 @@ void parse_row_to_buffer(
             *p = '\0'; // Hücre sonunu geçici olarak sonlandır
 
             if (current_col < *cols) {
-                size_t idx = (size_t)(*rows) * (*cols) + current_col;
+                uint32_t idx = (uint32_t)(*rows) * (*cols) + current_col;
                 (*buffer)[idx] = normalizer.func_str(cell_start);
             }
             current_col++;
@@ -184,7 +184,7 @@ void parse_row_to_buffer(
 }
 
 
-Dataset *load_from_csv(char *path, bool has_header, char delimiter, NormalizerFunc normalizer)
+Dataset *load_from_csv(const char *path, bool has_header, char delimiter, NormalizerFunc normalizer)
 {
     FILE *fd = fopen(path, "r");
     if (!fd) panic("Load CSV: Cannot open file", NEURC_FILE_ERROR);
@@ -196,10 +196,10 @@ Dataset *load_from_csv(char *path, bool has_header, char delimiter, NormalizerFu
     }
 
     uint32_t rows = 0, cols = 0, row_cap = 64;
-    m_double *buffer = NULL;
+    m_float *buffer = NULL;
 
     char read_buf[4096];
-    size_t line_cap = 1024, line_len = 0;
+    uint32_t line_cap = 1024, line_len = 0;
     char *line_buf = malloc(line_cap);
     if (!line_buf) {
         fclose(fd);
@@ -207,11 +207,11 @@ Dataset *load_from_csv(char *path, bool has_header, char delimiter, NormalizerFu
         panic("Load CSV:", NEURC_ALLOC_ERROR);
     }
 
-    size_t bytes_read;
+    uint32_t bytes_read;
     uint32_t line_num = 0;
 
     while ((bytes_read = fread(read_buf, 1, sizeof(read_buf), fd)) > 0) {
-        for (size_t i = 0; i < bytes_read; i++) {
+        for (uint32_t i = 0; i < bytes_read; i++) {
             char c = read_buf[i];
 
             if (c == '\n') {

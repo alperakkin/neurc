@@ -1,7 +1,23 @@
+OMP = 1
+OMP_NUM_THREADS = 12
+
+
+
 CC        = gcc
-CFLAGS    = -Wall -Wextra -O2 -Iinclude -MMD -MP
+CFLAGS    = -Wall -Wextra -O3 -march=native -Iinclude -MMD -MP
 LDFLAGS   =
 LDLIBS    = -lm
+
+ifeq ($(OMP),1)
+  ifeq ($(shell uname),Darwin)
+    LIBOMP := $(shell brew --prefix libomp)
+    CFLAGS  += -Xpreprocessor -fopenmp -I$(LIBOMP)/include
+    LDFLAGS += -L$(LIBOMP)/lib -lomp
+  else
+    CFLAGS  += -fopenmp
+    LDFLAGS += -fopenmp
+  endif
+endif
 
 DEBUG_FLAGS = -Wall -Wextra -g -O1 -fsanitize=address -fno-omit-frame-pointer -Iinclude -MMD -MP
 

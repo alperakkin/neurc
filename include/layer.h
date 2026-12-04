@@ -25,9 +25,11 @@ typedef struct {
     Matrix *dW;
     Matrix *dB;
     Matrix *dX;
+    Matrix *vW;
+    Matrix *vB;
     Activations activation_type;
-    m_double (*activation_function)(m_double);
-    m_double (*derivative_function)(m_double);
+    m_float (*activation_function)(m_float);
+    m_float (*derivative_function)(m_float);
 } Layer;
 
 Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations activation_func);
@@ -37,9 +39,8 @@ void assert_created_layer(Layer *layer);
 void destroy_layer(Layer *layer);
 
 void forward(Layer *layer, const Matrix *input, bool prediction);
-void update(const Layer *layer, m_double learning_rate);
-void backward(Layer *layer, Matrix *gradient);
-void update(const Layer *layer, m_double learning_rate);
+void backward(Layer *layer, Matrix *gradient, bool is_first_layer);
+
 
 
 #endif

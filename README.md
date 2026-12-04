@@ -1,25 +1,5 @@
 # neurc
 
-A small neural network library written from scratch in C.
-
-> **Note: This project is for learning purposes.**
-> `neurc` is being written to understand how neural networks work under the hood. It is not designed for production use and makes no guarantees about speed, stability, or API compatibility. For real projects, use mature libraries such as PyTorch or TensorFlow.
-
-## Goals
-
-- Implement the forward pass, backpropagation, and training loop of a neural network step by step, without relying on existing ML libraries
-- Practice memory management, data structure design, and clean C library API design
-- Eventually make the library usable from Python via `import neurc`
-
-## Status
-
-The project is in an early stage and under active development. The list below is the roadmap; unchecked items are not done yet.
-
-- [ ] Project skeleton and build system (Makefile, static library)
-- [ ] Matrix data structure and basic operations
-- [ ] Layers and multi-layer forward pass
-- [ ] Activation functions (sigmoid, R# neurc
-
 ![C](https://img.shields.io/badge/language-C-blue.svg)
 ![Dependencies](https://img.shields.io/badge/dependencies-stdlib%20%2B%20libm-brightgreen.svg)
 ![Status](https://img.shields.io/badge/status-active%20development-orange.svg)
@@ -31,11 +11,15 @@ A lightweight neural network library written from scratch in pure C.
 
 ---
 
-## Training Preview
+## Preview
 
-Live terminal dashboard tracking layer shapes, activation statistics, gradient health, and loss convergence while solving the XOR problem:
+Live terminal dashboard tracking layer shapes, activation statistics, gradient health, and loss convergence while training:
 
-![neurc live training dashboard on XOR problem](resources/training.png)
+![neurc live training dashboard](resources/training.png)
+
+Inference and prediction output:
+
+![neurc prediction output](resources/predict.png)
 
 ---
 
@@ -43,14 +27,14 @@ Live terminal dashboard tracking layer shapes, activation statistics, gradient h
 
 - Implement forward pass, backpropagation, and gradient descent step by step without relying on external ML libraries
 - Practice explicit manual memory management, cache-friendly data structures, and clean C API design
-- Build a high-level `Network` abstraction to seamlessly chain layers and automate training loops
+- Provide a high-level `Network` abstraction with mini-batching, serialization (`save_model` / `load_model`), and CSV data loading
 - Eventually expose the library to Python via C-API / `ctypes` (`import neurc`)
 
 ---
 
 ## Roadmap & Status
 
-The project is under active development. The XOR benchmark is currently working end-to-end with manual layer chaining; the next milestone is building the `Network` wrapper struct.
+The project is under active development. Core network abstractions, batch training, model serialization, and the MNIST benchmark are now implemented.
 
 - [x] Project skeleton and build system (`Makefile`, static library)
 - [x] Matrix data structure and basic linear algebra operations
@@ -59,120 +43,81 @@ The project is under active development. The XOR benchmark is currently working 
 - [x] Loss functions (MSE) & loss gradients
 - [x] Backpropagation (`backward`) and parameter updates (`update`)
 - [x] Live ANSI terminal training dashboard & XOR example
-- [ ] **Next:** `Network` / `Model` container abstraction (automatic forward/backward pass chaining)
-- [ ] Optimizers (SGD with Momentum, Adam) & batch data loader
-- [ ] MNIST digit classification example
+- [x] `Network` container abstraction (automatic forward/backward pass chaining)
+- [x] Mini-batch training, CSV `DataLoader`, and data normalization
+- [x] Model serialization (`save_model` / `load_model`) & MNIST digit classification example
+- [ ] Advanced optimizers (SGD with Momentum, Adam)
 - [ ] Shared library (`.so` / `.dll`) and Python bindings
 
 ---
 
-## Quick Example: Solving XOR
+## Quick Example: MNIST Training & Inference
 
-Below is a minimal example demonstrating forward propagation, backpropagation, parameter updates, and live dashboard monitoring on the classic XOR gate:
+`neurc` supports building multi-layer networks, training in mini-batches, saving weights to disk, and running standalone inference via CLI:
 
 ```c
-#include "errors.h"
-#include "layer.h"
-#include "loss.h"
-#include "utils.h"
-#include "dashboard.h"
 #include <stdio.h>
-#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
 
-#define EPOCHS        15000
-#define LR            0.3
-#define HIDDEN_NEURONS 10
+#include "errors.h"
+#include "utils.h"
+#include "network.h"
+#include "filesystem.h"
+#include "dataloader.h"
+#include "normalization.h"
 
-int main(void)
-{
-    seed(0);
+#define DEFAULT_EPOCHS 1000
+#define DEFAULT_LR 0.05
 
-    m_double inp_arr[8] = {
-        0.0, 0.0,
-        0.0, 1.0,
-        1.0, 0.0,
-        1.0, 1.0
+void run_train(const char *model_path, const char *train_csv_path, uint32_t epochs, m_float lr) {
+    Network *network = create_network();
+    add_layer(network, (Shape){.input = 784, .output = 64}, SIGMOID);
+    add_layer(network, (Shape){.input = 64, .output = 10}, SOFTMAX);
+    set_batch_size(network, 64);
+
+    DataLoader *dl = create_dataloader(train_csv_path, 0, true, 10, 1.0 / 255.0);
+    train(network, dl->train_x, dl->train_y, epochs, lr);
+
+    m_float acc = evaluate_accuracy_argmax(network, dl->test_x, dl->test_y);
+    printf("Test Accuracy (ArgMax): %f\n", acc);
+
+    save_model(model_path, network);
+
+    destroy_dataloader(dl);
+    destroy_network(network);
+}
+
+void run_predict(const char *model_path, const char *csv_path) {
+    NormalizerFunc norm = {
+        .normalization_type = M_FLOAT,
+        .func_str = string_to_m_float
     };
-    m_double target_arr[4] = { 0.0, 1.0, 1.0, 0.0 };
 
-    Matrix *input    = mat_create(4, 2, inp_arr);
-    Matrix *target   = mat_create(4, 1, target_arr);
-    Matrix *gradient = mat_create(target->row_size, target->col_size, NULL);
+    Dataset *ds = load_from_csv(csv_path, true, ',', norm);
+    uint32_t x_col_size = ds->matrix->col_size - 1;
+    Matrix *single_x = mat_create(ds->matrix->row_size, x_col_size, NULL);
+    mat_slice_cols(ds->matrix, single_x, 1, x_col_size);
+    mat_multiply_scalar(single_x, 1.0 / 255.0);
 
-    Layer *input_layer  = create_layer(2, HIDDEN_NEURONS, 4, SIGMOID);
-    Layer *output_layer = create_layer(HIDDEN_NEURONS, 1, 4, SIGMOID);
+    Network *network = load_model(model_path);
+    set_batch_size(network, 64);
 
-    for (uint32_t epoch = 0; epoch < EPOCHS; epoch++) {
-        // Forward pass
-        forward(input_layer, input);
-        forward(output_layer, input_layer->post_activation);
+    Matrix *pred = predict(network, single_x);
+    mat_print_limit(pred, 0);
 
-        // Loss & Backpropagation
-        m_double loss = mean_square_error(output_layer->post_activation, target);
-        gradient_loss(output_layer->post_activation, target, gradient);
-        backward(output_layer, gradient);
-        backward(input_layer, output_layer->dX);
-
-        // Parameter update
-        update(input_layer, LR);
-        update(output_layer, LR);
-
-        // Live terminal dashboard
-        print_layer(output_layer, epoch, EPOCHS, loss, false);
+    m_float max = get_element(pred, 0, 0);
+    int max_index = 0;
+    for (uint32_t i = 1; i < pred->col_size; i++) {
+        m_float curr = get_element(pred, 0, i);
+        if (curr > max) {
+            max_index = (int)i;
+            max = curr;
+        }
     }
+    printf("The selected number is %d\n", max_index);
 
-    printf("Prediction:\n");
-    mat_print_limit(output_layer->post_activation, input->row_size);
-
-    // Explicit cleanup
-    destroy_layer(input_layer);
-    destroy_layer(output_layer);
-    mat_destroy(input);
-    mat_destroy(target);
-    mat_destroy(gradient);
-
-    return NEURC_OK;
-}eLU, etc.)
-- [ ] Loss functions
-- [ ] Backpropagation and gradient descent
-- [ ] XOR example
-- [ ] MNIST example
-- [ ] Shared library (`.so`/`.dll`) and Python bindings
-
-## Project layout
-
-```
-neurc/
-├── include/neurc/   public headers
-├── src/             implementation
-├── tests/           tests
-├── examples/        usage examples
-├── data/            datasets (not tracked in the repo)
-├── Makefile
-└── README.md
-```
-
-## Building
-
-```
-make
-```
-
-To clean build artifacts:
-
-```
-make clean
-```
-
-Requirements: `gcc` and `make`.
-
-## Design principles
-
-- No external dependencies, only the C standard library and `libm`
-- All public functions and types are prefixed with `neurc_`
-- Library code never calls `exit()`; errors are returned to the caller
-- Memory ownership is explicit: every function that creates an object has a matching `free`/`destroy` function
-
-## License
-
-Not decided yet.
+    mat_destroy(single_x);
+    mat_destroy(pred);
+    destroy_network(network);
+}

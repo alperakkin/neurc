@@ -1,9 +1,9 @@
 #include "normalization.h"
 #include <stdlib.h>
 
-m_double string_to_double(char *str) {
+m_float string_to_m_float(char *str) {
     char *endptr;
-    m_double val = strtod(str, &endptr);
+    m_float val = strtof(str, &endptr);
     return val;
   
 }

@@ -5,7 +5,7 @@
 
 
 
-m_double string_to_double(char *str);
+m_float string_to_m_float(char *str);
 
 
 #endif

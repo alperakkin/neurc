@@ -19,15 +19,15 @@ typedef struct {
     char signature[4];
     uint32_t version;
     uint32_t byte_order_mark;
-    uint32_t m_double_size;
+    uint32_t m_float_size;
     uint32_t layer_length;
     uint32_t total_epochs;
-    m_double loss; //8 bytes
+    m_float loss; //4 bytes
 
 } ModelHeader;
 
-void save_model(char* model_name, Network *Network);
-Network *load_model(char* model_name);
+void save_model(const char* model_name, Network *Network);
+Network *load_model(const char* model_name);
 
 
 

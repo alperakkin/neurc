@@ -4,3 +4,5 @@ build/
 *.csv
 *.neurcexamples/mnist/*.csv
 .DS_Store
+preview.png
+*.txt

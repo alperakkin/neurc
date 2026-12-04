@@ -12,7 +12,7 @@ void print_size(char* name, const Matrix *m)
     if(m == NULL) return;
     printf("%s Shape: (%u, %u)\n", name, m->row_size, m->col_size);
 }
-Matrix *mat_create(uint32_t rows, uint32_t cols,const m_double *data)
+Matrix *mat_create(uint32_t rows, uint32_t cols,const m_float *data)
 {
 
     if(rows==0 || cols==0) panic("Create Matrix", NEURC_INCORRECT_SHAPE); 
@@ -24,9 +24,9 @@ Matrix *mat_create(uint32_t rows, uint32_t cols,const m_double *data)
     
     matrix->col_size = cols;
     matrix->row_size = rows;
-    matrix->data = calloc(cols*rows, sizeof(m_double));
+    matrix->data = calloc(cols*rows, sizeof(m_float));
     if(!matrix->data) panic("Matrix data could not be assigned", NEURC_ALLOC_ERROR);
-    if (data != NULL) memcpy(matrix->data, data, sizeof(m_double)*get_size(matrix));
+    if (data != NULL) memcpy(matrix->data, data, sizeof(m_float)*get_size(matrix));
     
     
     return matrix;
@@ -38,12 +38,12 @@ void mat_copy(const Matrix *src, Matrix *dest)
     assert_matrix_is_allocated(src);
     if(dest == NULL) panic("Copy Matrix", NEURC_ALLOC_ERROR);
     assert_matrixes_have_identical_shape(src, dest);
-    memcpy(dest->data, src->data, sizeof(m_double)*src->col_size*src->row_size);
+    memcpy(dest->data, src->data, sizeof(m_float)*src->col_size*src->row_size);
   
 
 }
 
-void fill(Matrix *m, m_double val)
+void fill(Matrix *m, m_float val)
 {
     assert_matrix_is_allocated(m);
 
@@ -51,14 +51,14 @@ void fill(Matrix *m, m_double val)
         m->data[index] = val;
     
 }
-void random_fill(Matrix *m, m_double min, m_double max)
+void random_fill(Matrix *m, m_float min, m_float max)
 {
     assert_matrix_is_allocated(m);
     for(uint32_t index=0; index < get_size(m); index++){
 
     
 
-        m_double rand_val = (double)rand() / RAND_MAX;
+        m_float rand_val = (m_float)rand() / (double)RAND_MAX;
         rand_val = min + (max - min) * rand_val;
        
         m->data[index] = rand_val;
@@ -119,7 +119,7 @@ uint32_t get_size(const Matrix *m)
     return m->col_size * m->row_size;
 }
 
-m_double get_element(const Matrix *m, uint32_t row, uint32_t col)
+m_float get_element(const Matrix *m, uint32_t row, uint32_t col)
 {
     assert_matrix_is_allocated(m);
     if(row >= m->row_size || col >= m->col_size)panic("Get Matrix Element", NEURC_INCORRECT_SHAPE);
@@ -128,7 +128,7 @@ m_double get_element(const Matrix *m, uint32_t row, uint32_t col)
     return m->data[m->col_size * row + col];
 
 }
-void set_element(m_double value, Matrix *m, uint32_t row, uint32_t col)
+void set_element(m_float value, Matrix *m, uint32_t row, uint32_t col)
 {
     assert_matrix_is_allocated(m);
     if(row >= m->row_size || col >= m->col_size) panic("Set Matrix Element", NEURC_INCORRECT_SHAPE);
@@ -162,7 +162,7 @@ void mat_sub(Matrix *a, const Matrix *b)
 
 }
 
-void mat_add_scalar(Matrix *a,  m_double s)
+void mat_add_scalar(Matrix *a,  m_float s)
 {
     assert_matrix_is_allocated(a);
     for(uint32_t index=0; index < get_size(a); index++)
@@ -171,7 +171,7 @@ void mat_add_scalar(Matrix *a,  m_double s)
     }
 }
 
-void mat_sub_scalar(Matrix *a,  m_double s)
+void mat_sub_scalar(Matrix *a,  m_float s)
 {
     assert_matrix_is_allocated(a);
     for(uint32_t index=0; index < get_size(a); index++)
@@ -180,7 +180,7 @@ void mat_sub_scalar(Matrix *a,  m_double s)
     }
 }
 
-void mat_multiply_scalar(Matrix *a,  m_double s)
+void mat_multiply_scalar(Matrix *a,  m_float s)
 {
     assert_matrix_is_allocated(a);
     for(uint32_t index=0; index < get_size(a); index++)
@@ -201,26 +201,32 @@ void hadamard(Matrix *a, const Matrix *b)
     }
 }
 
+
 void matmul(const Matrix *a, const Matrix *b, Matrix *result)
 {
+    assert_matrix_is_allocated(a);
+    assert_matrix_is_allocated(b);
+    assert_matrix_is_allocated(result);
     assert_matmul_shapes(a, b);
     assert_matrix_size(result, a->row_size, b->col_size);
 
-    for (uint32_t row=0; row<result->row_size; row++)
+    const uint32_t n = a->row_size;
+    const uint32_t k_dim = a->col_size;
+    const uint32_t m = b->col_size;
+
+    memset(result->data, 0, sizeof(m_float) * (uint32_t)n * m);
+    #pragma omp parallel for schedule(static)
+    for (uint32_t i = 0; i < n; i++)
     {
-        for (uint32_t col=0; col<result->col_size; col++)
+        m_float *r_row = result->data + (uint32_t)i * m;
+        for (uint32_t k = 0; k < k_dim; k++)
         {
-            m_double dot_product = 0.0; 
-            for (uint32_t k=0; k< a->col_size; k++)
-            {
-                dot_product += get_element(a, row, k) * get_element(b, k, col);
-            }
-            set_element(dot_product, result, row, col);
-
+            const m_float a_ik = a->data[(uint32_t)i * k_dim + k];
+            const m_float *b_row = b->data + (uint32_t)k * m;
+            for (uint32_t j = 0; j < m; j++)
+                r_row[j] += a_ik * b_row[j];
         }
-
     }
-
 }
 
 void transpose(const Matrix *a, Matrix *result)
@@ -229,6 +235,7 @@ void transpose(const Matrix *a, Matrix *result)
     assert_matrix_is_allocated(result);
     assert_matrix_size(a, result->col_size, result->row_size);
 
+    #pragma omp parallel for schedule(static)
     for(uint32_t row=0; row<a->row_size; row++)
     {
         for(uint32_t col=0; col<a->col_size; col++)
@@ -241,7 +248,7 @@ void transpose(const Matrix *a, Matrix *result)
 
 }
 
-void map(Matrix *m, m_double (*func)(m_double))
+void map(Matrix *m, m_float (*func)(m_float))
 {
     assert_matrix_is_allocated(m);
     for(uint32_t index=0; index<get_size(m); index++)
@@ -259,7 +266,7 @@ void add_bias(Matrix *m, Matrix *b)
     {
         for(uint32_t col=0; col<m->col_size; col++)
         {
-            m_double biased = get_element(m, row, col) + get_element(b, 0, col);
+            m_float biased = get_element(m, row, col) + get_element(b, 0, col);
            
             set_element(biased, m, row, col);
         }
@@ -281,7 +288,7 @@ void mat_slice_rows(const Matrix *src, Matrix *dest, uint32_t start_row, uint32_
     memcpy(
         dest->data,
         src->data + (start_row * src->col_size),
-        sizeof(m_double) * row_count * src->col_size
+        sizeof(m_float) * row_count * src->col_size
     );
 }
 
@@ -299,9 +306,9 @@ void mat_slice_cols(const Matrix *src, Matrix *dest, uint32_t start_col, uint32_
     for (uint32_t row = 0; row < src->row_size; row++)
     {
         memcpy(
-            dest->data + (size_t)row * dest->col_size,
-            src->data + (size_t)row * src->col_size + start_col,
-            sizeof(m_double) * col_count
+            dest->data + (uint32_t)row * dest->col_size,
+            src->data + (uint32_t)row * src->col_size + start_col,
+            sizeof(m_float) * col_count
         );
     }
 }
@@ -312,9 +319,9 @@ void mat_gather_rows(const Matrix *src, Matrix *dest, const uint32_t *indices, u
     for(uint32_t i=0; i<count; i++) {
         if (indices[i] >= src->row_size) panic("Could not gather indices", NEURC_INDEX_ERROR);
     
-       memcpy(dest->data + (size_t)i * dest->col_size,
-       src->data + (size_t)indices[i] * src->col_size,
-       sizeof(m_double) * src->col_size);
+       memcpy(dest->data + (uint32_t)i * dest->col_size,
+       src->data + (uint32_t)indices[i] * src->col_size,
+       sizeof(m_float) * src->col_size);
     }
 }
 

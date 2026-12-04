@@ -4,6 +4,7 @@
 #include "activation.h"
 #include "loss.h"
 #include <stdlib.h>
+#include <string.h>
 #include <stdbool.h>
 
 
@@ -23,6 +24,11 @@ Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations act
 
     layer->dW = mat_create(input_count, output_count, NULL);
     layer->dB = mat_create(1, output_count, NULL);
+
+    layer->vW = mat_create(input_count, output_count, NULL);
+    layer->vB = mat_create(1, output_count, NULL);
+
+
     layer->activation_type = activation_type;
     assert_created_layer(layer);
     random_fill(layer->weights, -1, 1);
@@ -82,8 +88,10 @@ void assert_created_layer(Layer *layer)
 {
     if(layer->weights          == NULL ||
        layer->bias             == NULL ||
-       layer->dW            == NULL ||
-       layer->dB            == NULL 
+       layer->dW               == NULL ||
+       layer->dB               == NULL ||
+       layer->vW               == NULL ||
+       layer->vB               == NULL
 
     ) {
         destroy_layer(layer);
@@ -103,6 +111,8 @@ void destroy_layer(Layer *layer)
     if(layer->dW) mat_destroy(layer->dW);
     if(layer->dB) mat_destroy(layer->dB);
     if(layer->dX) mat_destroy(layer->dX);
+    if(layer->vW) mat_destroy(layer->vW);
+    if(layer->vB) mat_destroy(layer->vB);
 
     free(layer);
 }
@@ -115,18 +125,25 @@ void compute_weights_gradient(const Layer *layer)
     assert_matrix_is_allocated(layer->delta);
     assert_matrix_is_allocated(layer->dW);
 
-    for (uint32_t in = 0; in < layer->input_count; in++) {
-        for (uint32_t out = 0; out < layer->output_count; out++) {
-            m_double sum = 0.0;
+    const uint32_t n_in  = layer->input_count;
+    const uint32_t n_out = layer->output_count;
+    const uint32_t batch = layer->batch_size;
 
-            for (uint32_t b = 0; b < layer->batch_size; b++) {
-                // X^T[in, b] * delta[b, out]  -->  X[b, in] * delta[b, out]
-                m_double x_val = get_element(layer->stored_input, b, in);
-                m_double d_val = get_element(layer->delta, b, out);
-                sum += x_val * d_val;
-            }
+    const m_float *X  = layer->stored_input->data;
+    const m_float *D  = layer->delta->data;
+    m_float       *dW = layer->dW->data;
 
-            set_element(sum, layer->dW, in, out);
+    #pragma omp parallel for schedule(dynamic, 16)
+    for (uint32_t in = 0; in < n_in; in++) {
+        m_float *dw_row = dW + (uint32_t)in * n_out;
+
+        for (uint32_t o = 0; o < n_out; o++) dw_row[o] = 0;
+
+        for (uint32_t b = 0; b < batch; b++) {
+            const m_float x = X[(uint32_t)b * n_in + in];
+            const m_float *d_row = D + (uint32_t)b * n_out;
+            for (uint32_t o = 0; o < n_out; o++)
+                dw_row[o] += x * d_row[o];
         }
     }
 }
@@ -136,24 +153,21 @@ void compute_input_gradient(const Layer *layer)
     assert_matrix_is_allocated(layer->delta);
     assert_matrix_is_allocated(layer->weights);
     assert_matrix_is_allocated(layer->dX);
-
-
     assert_matrix_size(layer->weights, layer->input_count, layer->output_count);
     assert_matrix_size(layer->dX, layer->batch_size, layer->input_count);
 
+    const uint32_t n_in = layer->input_count;
+    const uint32_t n_out = layer->output_count;
+
+    #pragma omp parallel for schedule(static)
     for (uint32_t b = 0; b < layer->batch_size; b++) {
-        for (uint32_t in = 0; in < layer->input_count; in++) {
-            m_double sum = 0.0;
-
-            for (uint32_t out = 0; out < layer->output_count; out++) {
-                // delta[b, out] * W^T[out, in]  -->  W[in, out]
-                m_double d_val = get_element(layer->delta,b,out);
-                m_double w_val = get_element(layer->weights, in, out);
-                sum += d_val * w_val;
-            }
-
-            set_element(sum, layer->dX, b, in);
-            
+        const m_float *d_row = layer->delta->data + (uint32_t)b * n_out;
+        for (uint32_t in = 0; in < n_in; in++) {
+            const m_float *w_row = layer->weights->data + (uint32_t)in * n_out;
+            m_float sum = 0.0;
+            for (uint32_t out = 0; out < n_out; out++)
+                sum += d_row[out] * w_row[out];
+            layer->dX->data[(uint32_t)b * n_in + in] = sum;
         }
     }
 }
@@ -164,8 +178,9 @@ void compute_bias_gradient(const Layer *layer)
     assert_matrix_is_allocated(layer->dB);
     assert_matrix_size(layer->dB, 1, layer->delta->col_size);
 
+    #pragma omp parallel for schedule(static)
     for (uint32_t col = 0; col < layer->delta->col_size; col++) {
-        m_double sum = 0.0;
+        m_float sum = 0.0;
         
         for (uint32_t row = 0; row < layer->delta->row_size; row++) {
             sum += get_element(layer->delta,row, col);
@@ -198,21 +213,8 @@ void forward(Layer *layer, const Matrix *input, bool prediction)
     else map(layer->post_activation, layer->activation_function);
 }
 
-void update(const Layer *layer, m_double learning_rate)
-{
-    
-    m_double scaled_lr = learning_rate / (m_double)layer->batch_size;
 
-    mat_multiply_scalar(layer->dW, scaled_lr);
-    mat_sub(layer->weights, layer->dW);
-
-    mat_multiply_scalar(layer->dB, scaled_lr);
-    mat_sub(layer->bias, layer->dB);
-}
-
-
-
-void backward(Layer *layer, Matrix *gradient)
+void backward(Layer *layer, Matrix *gradient, bool is_first_layer)
 {   
     assert_created_layer(layer);
     assert_matrix_is_allocated(gradient);
@@ -232,7 +234,7 @@ void backward(Layer *layer, Matrix *gradient)
 
     compute_weights_gradient(layer);
     compute_bias_gradient(layer);
-    compute_input_gradient(layer);
+    if (!is_first_layer) compute_input_gradient(layer);
  
 }
 

@@ -6,6 +6,9 @@
 #include "loss.h"
 #include "dashboard.h"
 #include "errors.h"
+#include "optimizer.h"
+#define _POSIX_C_SOURCE 199309L
+#include <time.h>
 
 Network *create_network()
 {
@@ -15,7 +18,8 @@ Network *create_network()
     network->batch_size = 0;
     network->length = 0;
     network->epoch_size = 0;
-    network->layers = NULL; 
+    network->layers = NULL;
+    network->optimizer = NULL;
 
     return network;
 }
@@ -61,11 +65,12 @@ void destroy_network(Network *network)
         destroy_layer(network->layers[i]);
     }
 
-    free(network->layers);
+    if(network->layers) free(network->layers);
+    if(network->optimizer) free(network->optimizer);
     free(network);
 }
 
-void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size, m_double learning_rate)
+void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
 {
     if (!network || !input || !target) panic("Train", NEURC_ALLOC_ERROR);
     if (input->row_size != target->row_size) panic("Train Input/Target Row Mismatch", NEURC_INCORRECT_SHAPE);
@@ -80,9 +85,13 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size,
 
     network->epoch_size = epoch_size;
 
+
+    struct timespec start_time, current_time;
+    clock_gettime(CLOCK_MONOTONIC, &start_time);
+
     for (uint32_t epoch = 0; epoch < epoch_size; epoch++)
     {
-        m_double epoch_loss = 0.0;
+        m_float epoch_loss = 0.0;
         uint32_t batch_count = 0;
 
         
@@ -116,19 +125,20 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size,
             }
 
             gradient_loss(network->layers[network->length - 1]->post_activation, batch_y, gradient);
-            m_double batch_loss = mean_square_error(network->layers[network->length - 1]->post_activation, batch_y);
+            m_float batch_loss = mean_square_error(network->layers[network->length - 1]->post_activation, batch_y);
             epoch_loss += batch_loss;
             batch_count++;
 
             
             for (uint32_t index = network->length; index-- > 0; )
             {
+                bool is_first_layer = (index == 0);
                 if (index == network->length - 1) 
-                    backward(network->layers[index], gradient);
+                    backward(network->layers[index], gradient, is_first_layer);
                 else
-                    backward(network->layers[index], network->layers[index + 1]->dX);
+                    backward(network->layers[index], network->layers[index + 1]->dX, is_first_layer);
 
-                update(network->layers[index], learning_rate);
+                optimizer_step(network->optimizer, network->layers[index]);
             }
 
             mat_destroy(gradient);
@@ -138,18 +148,20 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size,
 
         
         network->batch_size = configured_batch;
-        network->loss = epoch_loss / (m_double)batch_count;
-
+        network->loss = epoch_loss / (m_float)batch_count;
+        clock_gettime(CLOCK_MONOTONIC, &current_time);
+        double elapsed_seconds = (current_time.tv_sec - start_time.tv_sec) +
+                                 (current_time.tv_nsec - start_time.tv_nsec) / 1e9;
         
-        print_layer(network->layers[network->length - 1], epoch, epoch_size, network->loss, false);
+        print_layer(network->layers[network->length - 1], epoch, epoch_size, network->loss, elapsed_seconds, false);
     }
 
-    
+    printf("\033[?25h");
     mat_destroy(input);
     mat_destroy(target);
 }
 
-Matrix *predict(Network *network, Matrix *input)
+Matrix *predict(Network *network, const Matrix *input)
 {
     if (network == NULL || network->length == 0)
         panic("Predict: network has no layers", NEURC_ALLOC_ERROR);
@@ -171,18 +183,18 @@ Matrix *predict(Network *network, Matrix *input)
     return output;
 }
 
-m_double evaluate_mse(Network *network, const Matrix *x, const Matrix *y)
+m_float evaluate_mse(Network *network, const Matrix *x, const Matrix *y)
 {
 
 
     Matrix *pred = predict(network, x);
     assert_matrixes_have_identical_shape(pred, y);
-    m_double sum_of = 0;
+    m_float sum_of = 0;
     for(uint32_t i=0; i< pred->row_size; i++)
     {
         for(uint32_t j=0; j< pred->col_size; j++)
         {
-            m_double diff = get_element(pred, i, j) - get_element(y, i, j);
+            m_float diff = get_element(pred, i, j) - get_element(y, i, j);
             sum_of += diff * diff;
         }
     }
@@ -190,7 +202,7 @@ m_double evaluate_mse(Network *network, const Matrix *x, const Matrix *y)
 
 }
 
-m_double evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y,m_double threshold)
+m_float evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y,m_float threshold)
 {
     Matrix *pred = predict(network, x);
     assert_matrixes_have_identical_shape(pred, y);
@@ -198,8 +210,8 @@ m_double evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y,m_
 
     for (uint32_t i = 0; i < pred->row_size; i++)
     {
-        m_double p = get_element(pred, i, 0);
-        m_double t = get_element(y, i, 0);
+        m_float p = get_element(pred, i, 0);
+        m_float t = get_element(y, i, 0);
 
         uint32_t pred_class = (p >= threshold) ? 1 : 0;
         uint32_t true_class = (t >= threshold) ? 1 : 0;
@@ -208,23 +220,23 @@ m_double evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y,m_
             correct++;
     }
 
-    return (m_double)correct / (m_double)pred->row_size;
+    return (m_float)correct / (m_float)pred->row_size;
 
 }
 
-static uint32_t argmax_row(const Matrix *m, uint32_t row)
+uint32_t argmax_row(const Matrix *m, uint32_t row)
 {
     uint32_t best = 0;
-    m_double best_val = get_element(m, row, 0);
+    m_float best_val = get_element(m, row, 0);
     for (uint32_t c = 1; c < m->col_size; c++)
     {
-        m_double v = get_element(m, row, c);
+        m_float v = get_element(m, row, c);
         if (v > best_val) { best_val = v; best = c; }
     }
     return best;
 }
 
-m_double evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix *y)
+m_float evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix *y)
 {
     Matrix *pred = predict(network, x);
     assert_matrixes_have_identical_shape(pred, y);
@@ -235,5 +247,10 @@ m_double evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matri
         if (argmax_row(pred, i) == argmax_row(y, i))
             correct++;
     }
-    return (m_double)correct / (m_double)pred->row_size;
+    return (m_float)correct / (m_float)pred->row_size;
+}
+
+void set_optimizer(Network *network, Optimizer *opt)
+{
+    network->optimizer = opt;
 }

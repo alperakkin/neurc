@@ -14,13 +14,13 @@ int main()
 {
 
     seed(0);
-    m_double inp_arr[8] = {
+    m_float inp_arr[8] = {
         0.0, 0.0,
         0.0, 1.0,
         1.0, 0.0,
         1.0, 1.0
     };
-    m_double target_arr[4] = {
+    m_float target_arr[4] = {
         0.0,
         1.0,
         1.0,
@@ -40,7 +40,7 @@ int main()
         
     forward(input_layer, input, FORWARD_TRANING);
     forward(output_layer, input_layer->post_activation, FORWARD_TRANING);
-    m_double loss = mean_square_error(output_layer->post_activation, target);
+    m_float loss = mean_square_error(output_layer->post_activation, target);
     gradient_loss(output_layer->post_activation, target, gradient);
     backward(output_layer, gradient);
     backward(input_layer,output_layer->dX);

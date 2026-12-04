@@ -1,7 +1,9 @@
 #include <stdio.h>
 #include <math.h>
 #include "dashboard.h"
-
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 
 void training_ui_init(void) {
@@ -47,22 +49,22 @@ static void print_matrix_summary(const char *label, const Matrix *m, const char 
     }
 
     uint32_t total = m->row_size * m->col_size;
-    double min_v = m->data[0];
-    double max_v = m->data[0];
-    double sum   = 0.0;
+    m_float min_v = m->data[0];
+    m_float max_v = m->data[0];
+    m_float sum   = 0.0;
     int has_nan  = 0;
 
     for (uint32_t i = 0; i < total; i++) {
-        double val = m->data[i];
+        m_float val = m->data[i];
         if (isnan(val) || isinf(val)) has_nan = 1;
         if (val < min_v) min_v = val;
         if (val > max_v) max_v = val;
         sum += val;
     }
 
-    double mean_v = (total > 0) ? (sum / total) : 0.0;
+    m_float mean_v = (total > 0) ? (sum / total) : 0.0;
 
-    printf("  %s%-16s" ANSI_RESET " │ " ANSI_DIM "(%4zu x %-4zu)" ANSI_RESET
+    printf("  %s%-16s" ANSI_RESET " │ " ANSI_DIM "(%4d x %-4d)" ANSI_RESET
            " │ min: %8.4f │ max: %8.4f │ mean: %8.4f",
            color, label, m->row_size, m->col_size, min_v, max_v, mean_v);
 
@@ -78,7 +80,7 @@ static void print_matrix_summary(const char *label, const Matrix *m, const char 
 
 static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs) {
     const int bar_width = 36;
-    double progress = (total_epochs > 0) ? (double)current_epoch / (double)total_epochs : 0.0;
+    m_float progress = (total_epochs > 0) ? (m_float)current_epoch / (m_float)total_epochs : 0.0;
     if (progress > 1.0) progress = 1.0;
 
     int filled = (int)(progress * bar_width);
@@ -95,7 +97,7 @@ static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs) {
            progress * 100.0, current_epoch, total_epochs);
 }
 
-void print_layer(const Layer *layer, uint32_t epoch, uint32_t total_epochs, m_double loss, int show_matrices)
+void print_layer(const Layer *layer, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, int show_matrices)
 {
     if (!layer) {
         printf(ANSI_RED "[Error: NULL Layer]\n" ANSI_RESET);
@@ -107,41 +109,47 @@ void print_layer(const Layer *layer, uint32_t epoch, uint32_t total_epochs, m_do
         is_initialized = 1;
     }
 
-   
+
+    int num_threads = 1;
+#ifdef _OPENMP
+    num_threads = omp_get_max_threads();
+#endif
+
     printf(ANSI_CURSOR_HOME);
 
     uint32_t total_params = (layer->input_count * layer->output_count) + layer->output_count;
 
-  
     printf(ANSI_CYAN ANSI_BOLD "╭──────────────────────────────────────────────────────────────────────────────╮\n");
-    printf("│ EPOCH: %-6zu │ LOSS: ", epoch);
+    printf("│ EPOCH: %-6d │ LOSS: ", epoch);
 
     if (isnan(loss) || isinf(loss)) {
-        printf(ANSI_RED "%-12.6f" ANSI_CYAN, (double)loss);
+        printf(ANSI_RED "%-12.6f" ANSI_CYAN, (m_float)loss);
     } else {
-        printf(ANSI_YELLOW "%-12.6f" ANSI_CYAN, (double)loss);
+        printf(ANSI_YELLOW "%-12.6f" ANSI_CYAN, (m_float)loss);
     }
 
-    printf(" │ Shape: (%u ──▶ %u) │ Params: %-9zu │\n",
+    printf(" │ Shape: (%d ──▶ %d) │ Params: %-9d │\n",
            layer->input_count, layer->output_count, total_params);
     printf("╰──────────────────────────────────────────────────────────────────────────────╯\n" ANSI_RESET);
 
-  
     print_progress_bar(epoch, total_epochs);
     printf(ANSI_DIM "  ────────────────────────────────────────────────────────────────────────────\n" ANSI_RESET);
 
 
     printf("  " ANSI_BOLD "Activation : " ANSI_RESET);
     switch (layer->activation_type) {
-        case SIGMOID: printf(ANSI_GREEN "%-10s" ANSI_RESET, "SIGMOID"); break;
-        case RELU:    printf(ANSI_GREEN "%-10s" ANSI_RESET, "RELU");    break;
-        case TANH:    printf(ANSI_GREEN "%-10s" ANSI_RESET, "TANH");    break;
-        case SOFTMAX: printf(ANSI_GREEN "%-10s" ANSI_RESET, "SOFTMAX"); break;
-        default:      printf(ANSI_RED   "%-10s" ANSI_RESET, "Undefined"); break;
+        case SIGMOID: printf(ANSI_GREEN "%-8s" ANSI_RESET, "SIGMOID"); break;
+        case RELU:    printf(ANSI_GREEN "%-8s" ANSI_RESET, "RELU");    break;
+        case TANH:    printf(ANSI_GREEN "%-8s" ANSI_RESET, "TANH");    break;
+        case SOFTMAX: printf(ANSI_GREEN "%-8s" ANSI_RESET, "SOFTMAX"); break;
+        default:      printf(ANSI_RED   "%-8s" ANSI_RESET, "Undefined"); break;
     }
 
-    printf(" │  " ANSI_BOLD "Batch Size : " ANSI_RESET ANSI_YELLOW "%u\n" ANSI_RESET, layer->batch_size);
+    printf(" │ " ANSI_BOLD "Batch: " ANSI_RESET ANSI_YELLOW "%-5d" ANSI_RESET, layer->batch_size);
+    printf(" │ " ANSI_BOLD "Threads: " ANSI_RESET ANSI_MAGENTA "%-3d" ANSI_RESET, num_threads);
+    printf(" │ " ANSI_BOLD "Time: " ANSI_RESET ANSI_CYAN "%.2fs\n" ANSI_RESET, elapsed_time);
     printf(ANSI_DIM "  ────────────────────────────────────────────────────────────────────────────\n" ANSI_RESET);
+
 
     if (!show_matrices) {
         print_matrix_summary("Weights",         layer->weights,         ANSI_MAGENTA);
@@ -150,7 +158,6 @@ void print_layer(const Layer *layer, uint32_t epoch, uint32_t total_epochs, m_do
         print_matrix_summary("Post-Activation", layer->post_activation, ANSI_CYAN);
         print_matrix_summary("Delta (Grad)",    layer->delta,           ANSI_YELLOW);
         
-      
         print_matrix_summary("Grad dW",         layer->dW,              ANSI_DIM);
         print_matrix_summary("Grad dB",         layer->dB,              ANSI_DIM);
         print_matrix_summary("Grad dX",         layer->dX,              ANSI_DIM);
@@ -181,11 +188,8 @@ void print_layer(const Layer *layer, uint32_t epoch, uint32_t total_epochs, m_do
     }
 
     printf(ANSI_DIM "════════════════════════════════════════════════════════════════════════════════\n" ANSI_RESET);
-    
-   
     fflush(stdout);
 }
-
 
 void mat_print_limit(const Matrix *m, uint32_t max_rows)
 {
@@ -218,7 +222,7 @@ void mat_print_limit(const Matrix *m, uint32_t max_rows)
         printf(ANSI_DIM "│ " ANSI_RESET);
 
         for (uint32_t col = 0; col < m->col_size; col++) {
-            double val = (double)m->data[m->col_size * row + col];
+            m_float val = (m_float)m->data[m->col_size * row + col];
 
             
             if (isnan(val) || isinf(val)) {

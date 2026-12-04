@@ -3,34 +3,34 @@
 #include "activation.h"
 
 
-double sigmoid_func(double val)
+m_float sigmoid_func(m_float val)
 {
     // 1 / (1 + e pow(-x))
-    return (double) 1/(1 + exp(-val));
+    return (m_float) 1/(1 + exp(-val));
 }
-double relu_func(double val)
+m_float relu_func(m_float val)
 {
     if (val<0) return 0;
     return val;
 }
 
-double tanh_func(double val)
+m_float tanh_func(m_float val)
 {
     // (exp(x) - exp(-x)) / (exp(x) + exp(-x))
-    return (double)tanh(val);
+    return (m_float)tanh(val);
 
 }
 
-double derive_sigmoid_func(double val)
+m_float derive_sigmoid_func(m_float val)
 {
-    return (double) sigmoid_func(val) * (1-sigmoid_func(val));
+    return (m_float) sigmoid_func(val) * (1-sigmoid_func(val));
 }
-double derive_tanh_func(double val)
+m_float derive_tanh_func(m_float val)
 {
- return (double) 1 - (tanh_func(val) * tanh_func(val));
+ return (m_float) 1 - (tanh_func(val) * tanh_func(val));
 }
 
-double derive_relu_func(double val)
+m_float derive_relu_func(m_float val)
 {
     if (val<0) return 0;
     return 1;
@@ -40,24 +40,24 @@ void softmax_func(Matrix *m)
 {
     for (uint32_t row=0; row< m->row_size; row++)
     {
-        double sum_of_row = 0.0;
-        double max_row = get_element(m,row,0);
+        m_float sum_of_row = 0.0;
+        m_float max_row = get_element(m,row,0);
         for (uint32_t col=0; col< m->col_size; col++)
         {
-            double element = get_element(m, row, col);
+            m_float element = get_element(m, row, col);
             if (element > max_row) max_row = element;
         }   
 
         for (uint32_t col=0; col< m->col_size; col++)
         {
-            double element = get_element(m, row, col);
+            m_float element = get_element(m, row, col);
             set_element(exp(element - max_row), m, row, col);
             sum_of_row += get_element(m, row, col);
         }  
         
         for (uint32_t col=0; col< m->col_size; col++)
         {
-            double element = get_element(m, row, col);
+            m_float element = get_element(m, row, col);
             set_element(element/sum_of_row, m, row, col);
             
         } 

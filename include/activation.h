@@ -2,13 +2,13 @@
 #define NEURC_ACTIVATION_H
 #include "matrix.h"
 
-double sigmoid_func(double val);
-double relu_func(double val);
-double tanh_func(double val);
+m_float sigmoid_func(m_float val);
+m_float relu_func(m_float val);
+m_float tanh_func(m_float val);
 void softmax_func(Matrix *m);
-double derive_sigmoid_func(double val);
-double derive_tanh_func(double val);
-double derive_relu_func(double val);
+m_float derive_sigmoid_func(m_float val);
+m_float derive_tanh_func(m_float val);
+m_float derive_relu_func(m_float val);
 
 typedef enum {
     SIGMOID,
