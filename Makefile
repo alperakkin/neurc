@@ -4,7 +4,7 @@ OMP_NUM_THREADS = 12
 
 
 CC        = gcc
-CFLAGS    = -Wall -Wextra -O3 -march=native -Iinclude -MMD -MP
+CFLAGS    = -Wall -Wextra -O3 -march=native -Iinclude -MMD -MP -fPIC
 LDFLAGS   =
 LDLIBS    = -lm
 
@@ -23,6 +23,8 @@ DEBUG_FLAGS = -Wall -Wextra -g -O1 -fsanitize=address -fno-omit-frame-pointer -I
 
 SRC_DIR   = src
 BUILD_DIR = build
+PYTHON_DIR = python/neurc
+SHARED = $(PYTHON_DIR)/libneurc.so
 
 MAIN  = $(SRC_DIR)/main.c
 SRCS  = $(filter-out $(MAIN),$(wildcard $(SRC_DIR)/*.c))
@@ -55,6 +57,9 @@ debug: clean all
 
 debug-run: debug
 	./$(BIN)
+
+shared: $(OBJS)
+	$(CC) -shared $(OBJS) $(LDFLAGS) $(LDLIBS) -o $(SHARED)
 
 clean:
 	rm -rf $(BUILD_DIR)

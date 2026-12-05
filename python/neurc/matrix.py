@@ -1,0 +1,41 @@
+import numpy as np
+from . import _neurc
+
+NP_M_FLOAT = np.float32
+
+
+class Matrix:
+    def __init__(self, shape, data=None):
+        rows, cols = shape
+        if data is not None:
+            arr = arr = np.ascontiguousarray(data, dtype=NP_M_FLOAT)
+            ptr = arr.ctypes.data_as(_neurc.M_FLOAT_P)
+            if arr.size != rows * cols:
+                raise ValueError(f"Incorrect Shape: {arr.shape}")
+        else:
+            ptr = None
+        self._ptr = _neurc.mat_create(rows, cols, ptr)
+
+    def __repr__(self):
+        return f"Matrix (shape={self.shape})"
+
+    def __str__(self):
+        CYAN = "\033[96m"
+        BOLD = "\033[1m"
+        RESET = "\033[0m"
+
+        arr = self.to_numpy()
+        return f"{BOLD}{CYAN}{repr(self)}{RESET}{CYAN}{RESET}\n{arr}"
+
+    @property
+    def shape(self):
+        return (self._ptr.contents.row_size, self._ptr.contents.col_size)
+
+    def to_numpy(self):
+        return np.ctypeslib.as_array(self._ptr.contents.data, shape=self.shape).copy()
+
+    def __del__(self):
+        ptr = getattr(self, "_ptr", None)
+        if ptr:
+            _neurc.mat_destroy(ptr)
+            self._ptr = None

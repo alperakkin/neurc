@@ -1,8 +1,13 @@
 data/
 build/
 .vscode/
+__pycache__
 *.csv
-*.neurcexamples/mnist/*.csv
 .DS_Store
 preview.png
 *.txt
+*.pyc
+*.so
+.venv
+neurc.egg-info
+test.py
