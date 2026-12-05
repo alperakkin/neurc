@@ -1,6 +1,6 @@
 from pathlib import Path
 from ctypes import CDLL
-from ctypes import c_float, c_uint32, c_void_p, POINTER, Structure
+from ctypes import c_float, c_uint32, c_char_p, c_void_p, POINTER, Structure, CFUNCTYPE
 
 
 SHARED_LIB = Path(__file__).parent / "libneurc.so"
@@ -15,6 +15,8 @@ M_FLOAT = c_float
 UINT32 = c_uint32
 VOID = c_void_p
 M_FLOAT_P = POINTER(M_FLOAT)
+CHAR_P = c_char_p
+ENUM = UINT32
 
 
 def _bind(name, restype, argtypes):
@@ -45,7 +47,95 @@ mat_destroy = _bind("mat_destroy", None, (POINTER(CMatrix),))
 
 # Network Methods
 
-class CNetwork(Structure):
-    __fields__ = [
-        ()
+
+class CLayer(Structure):
+    _fields_ = [
+        ("input_count", UINT32),
+        ("output_count", UINT32),
+        ("batch_size", UINT32),
+        ("weights", POINTER(CMatrix)),
+        ("bias", POINTER(CMatrix)),
+        ("stored_input", POINTER(CMatrix)),
+        ("pre_activation", POINTER(CMatrix)),
+        ("post_activation", POINTER(CMatrix)),
+        ("delta", POINTER(CMatrix)),
+        ("dW", POINTER(CMatrix)),
+        ("dB", POINTER(CMatrix)),
+        ("dX", POINTER(CMatrix)),
+        ("vW", POINTER(CMatrix)),
+        ("vB", POINTER(CMatrix)),
+        ("mW", POINTER(CMatrix)),
+        ("mB", POINTER(CMatrix)),
+        ("activation_type", ENUM),
+        ("activation_function", CFUNCTYPE(M_FLOAT, M_FLOAT)),
+        ("derivative_function", CFUNCTYPE(M_FLOAT, M_FLOAT))
     ]
+
+
+class COptimizer(Structure):
+    _fields_ = [
+        ("type", UINT32),
+        ("learning_rate", M_FLOAT),
+        ("beta", M_FLOAT),
+        ("beta2", M_FLOAT),
+        ("epsilon", M_FLOAT),
+        ("t", UINT32)
+    ]
+
+
+class CNetwork(Structure):
+    _fields_ = [
+        ("length", UINT32),
+        ("batch_size", UINT32),
+        ("epoch_size", UINT32),
+        ("loss", M_FLOAT),
+        ("layers", POINTER(CLayer)),
+        ("optimizer", POINTER(COptimizer))
+    ]
+
+
+class CShape(Structure):
+    _fields_ = [
+        ("input", UINT32),
+        ("output", UINT32)
+    ]
+
+# pointer definitions
+
+
+CNETWORK_P = POINTER(CNetwork)
+CMATRIX_P = POINTER(CMatrix)
+CHSAPE_P = POINTER(CShape)
+COPTIMIZER_P = POINTER(COptimizer)
+
+
+# Network *create_network();
+create_network = _bind("create_network", CNETWORK_P, None)
+# void destroy_network(Network *network);
+destroy_network = _bind("destroy_network", None, (CNETWORK_P,))
+# void set_batch_size(Network *network, uint32_t batch_size);
+set_batch_size = _bind("set_batch_size", None, (CNETWORK_P, UINT32,))
+# void add_layer(Network *network, Shape shape, Activations activation);
+add_layer = _bind("add_layer", None, (CNETWORK_P, CShape, ENUM))
+# void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size);
+train = _bind("train", None, (CNETWORK_P, CMATRIX_P, CMATRIX_P, UINT32))
+# Matrix *predict(Network *network, const Matrix *input);
+predict = _bind("predict", CMATRIX_P,
+                (CNETWORK_P, CMATRIX_P))
+# m_float evaluate_mse(Network *network, const Matrix *x, const Matrix *y);
+evaluate_mse = _bind("evaluate_mse", M_FLOAT, (CNETWORK_P,
+                     CMATRIX_P, CMATRIX_P))
+# m_float evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y, m_float threshold);
+evaluate_accuracy = _bind("evaluate_accuracy", M_FLOAT,
+                          (CNETWORK_P, CMATRIX_P, CMATRIX_P, M_FLOAT))
+# uint32_t argmax_row(const Matrix *m, uint32_t row);
+argmax_row = _bind("argmax_row", UINT32, (CMATRIX_P, UINT32))
+# m_float evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix *y);
+evaluate_accuracy_argmax = _bind(
+    "evaluate_accuracy_argmax", M_FLOAT, (CNETWORK_P, CMATRIX_P, CMatrix))
+# void set_optimizer(Network *network, Optimizer *opt);
+set_optimizer = _bind("set_optimizer", None, (CNETWORK_P, COPTIMIZER_P))
+# void save_model(const char* model_name, Network *Network);
+save_model = _bind("save_model", None, (CHAR_P, CNETWORK_P))
+# Network *load_model(const char* model_name);
+load_model = _bind("load_model", CNETWORK_P, (CHAR_P,))
