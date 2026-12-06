@@ -15,6 +15,7 @@ class Matrix:
         else:
             ptr = None
         self._ptr = _neurc.mat_create(rows, cols, ptr)
+        self._owns = True
 
     @classmethod
     def _from_ptr(cls, ptr, owns=False):
@@ -41,8 +42,8 @@ class Matrix:
     def to_numpy(self):
         return np.ctypeslib.as_array(self._ptr.contents.data, shape=self.shape).copy()
 
-    def __del__(self) -> None:
+    def __del__(self):
         ptr = getattr(self, "_ptr", None)
-        if ptr:
+        if ptr and getattr(self, "_owns", False):
             _neurc.mat_destroy(ptr)
             self._ptr = None

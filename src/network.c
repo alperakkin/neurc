@@ -267,5 +267,6 @@ m_float evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix
 
 void set_optimizer(Network *network, Optimizer *opt)
 {
-    network->optimizer = opt;
+    if (!network->optimizer) network->optimizer = malloc(sizeof(Optimizer));
+    *network->optimizer = *opt;   
 }

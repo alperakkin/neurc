@@ -239,12 +239,12 @@ void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint3
         return;
     }
 
-    static int is_initialized = 0;
-    if (!is_initialized) {
-        loss_count = 0;
-        printf(ANSI_CLEAR_SCREEN ANSI_HIDE_CURSOR);
-        is_initialized = 1;
+   if (epoch == 0) {
+    loss_count = 0;
+    printf(ANSI_CLEAR_SCREEN ANSI_HIDE_CURSOR);
+    fflush(stdout);
     }
+ 
 
     record_loss(loss);
 

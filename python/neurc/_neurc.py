@@ -89,7 +89,7 @@ class CNetwork(Structure):
         ("batch_size", UINT32),
         ("epoch_size", UINT32),
         ("loss", M_FLOAT),
-        ("layers", POINTER(CLayer)),
+        ("layers", POINTER(POINTER(CLayer))),
         ("optimizer", POINTER(COptimizer))
     ]
 
@@ -132,7 +132,7 @@ evaluate_accuracy = _bind("evaluate_accuracy", M_FLOAT,
 argmax_row = _bind("argmax_row", UINT32, (CMATRIX_P, UINT32))
 # m_float evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix *y);
 evaluate_accuracy_argmax = _bind(
-    "evaluate_accuracy_argmax", M_FLOAT, (CNETWORK_P, CMATRIX_P, CMatrix))
+    "evaluate_accuracy_argmax", M_FLOAT, (CNETWORK_P, CMATRIX_P, CMATRIX_P))
 # void set_optimizer(Network *network, Optimizer *opt);
 set_optimizer = _bind("set_optimizer", None, (CNETWORK_P, COPTIMIZER_P))
 # void save_model(const char* model_name, Network *Network);
