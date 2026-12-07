@@ -5,13 +5,13 @@ NP_M_FLOAT = np.float32
 
 
 class Matrix:
-    def __init__(self, shape: tuple, data: np.array = None) -> None:
+    def __init__(self, shape: tuple, data: np.ndarray = None) -> None:
         rows, cols = shape
         if data is not None:
-            arr = arr = np.ascontiguousarray(data, dtype=NP_M_FLOAT)
-            ptr = arr.ctypes.data_as(_neurc.M_FLOAT_P)
+            arr = np.ascontiguousarray(data, dtype=NP_M_FLOAT)
             if arr.size != rows * cols:
                 raise ValueError(f"Incorrect Shape: {arr.shape}")
+            ptr = arr.ctypes.data_as(_neurc.M_FLOAT_P)
         else:
             ptr = None
         self._ptr = _neurc.mat_create(rows, cols, ptr)
@@ -24,6 +24,32 @@ class Matrix:
         obj._owns = owns
         return obj
 
+    def copy(self) -> "Matrix":
+        return Matrix(self.shape, self.to_numpy())
+
+    def multiply_scalar(self, value: float) -> None:
+        _neurc.mat_multiply_scalar(self._ptr, _neurc.M_FLOAT(value))
+
+    def __mul__(self, other):
+        if isinstance(other, (int, float)):
+            res = self.copy()
+            res.multiply_scalar(other)
+            return res
+        return NotImplemented
+
+    def __rmul__(self, other):
+        return self.__mul__(other)
+
+    def __imul__(self, other):
+        if isinstance(other, (int, float)):
+            self.multiply_scalar(other)
+            return self
+        return NotImplemented
+
+    def __matmul__(self, other):
+        if not isinstance(other, Matrix):
+            return NotImplemented
+
     def __repr__(self) -> str:
         return f"Matrix (shape={self.shape})"
 
@@ -33,13 +59,13 @@ class Matrix:
         RESET = "\033[0m"
 
         arr = self.to_numpy()
-        return f"{BOLD}{CYAN}{repr(self)}{RESET}{CYAN}{RESET}\n{arr}"
+        return f"{BOLD}{CYAN}{repr(self)}{RESET}\n{arr}"
 
     @property
     def shape(self) -> tuple:
         return (self._ptr.contents.row_size, self._ptr.contents.col_size)
 
-    def to_numpy(self):
+    def to_numpy(self) -> np.ndarray:
         return np.ctypeslib.as_array(self._ptr.contents.data, shape=self.shape).copy()
 
     def __del__(self):

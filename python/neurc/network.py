@@ -100,6 +100,30 @@ class Net:
         _neurc.set_optimizer(self._ptr, optimizer._c)
         self._optimizer = optimizer
 
+    @classmethod
+    def load_model(cls, path: str) -> "Net":
+        ptr = _neurc.load_model(path.encode())
+        if not ptr:
+            raise FileNotFoundError(path)
+
+        net = cls.__new__(cls)
+        net._ptr = ptr
+
+        net._layers = []
+        net._optimizer = None
+
+        c_net = ptr.contents
+        net._batch_size = c_net.batch_size
+
+        for i in range(c_net.length):
+            layer = c_net.layers[i].contents
+            net._layers.append(
+                {'shape': (layer.input_count, layer.output_count), 'activation': Activations(layer.activation_type)})
+        return net
+
+    def save_model(self, path: str) -> None:
+        _neurc.save_model(path.encode(), self._ptr)
+
     def train(self, input: Matrix = None, target: Matrix = None, epoch_size: int = 10) -> None:
         _neurc.train(self._ptr, input._ptr, target._ptr, epoch_size)
 
@@ -134,22 +158,10 @@ class Net:
         ptr = _neurc.predict(self._ptr, input._ptr)
         return Matrix._from_ptr(ptr, owns=False)
 
-    def save_model(self, path: str) -> None:
-        _neurc.save_model(path.encode(), self._ptr)
-
-    def load_model(self, path: str) -> None:
-        new = _neurc.load_model(path.encode())
-        if not new:
-            raise FileNotFoundError(path)
-        if self._ptr:
-            _neurc.destroy_network(self._ptr)
-        self._ptr = new
-
     def __str__(self):
-        pass
+        return f"Network:\n{self._layers}"
 
-    def __repr__(self):
-        pass
+    __repr__ = __str__
 
     def __del__(self):
         ptr = getattr(self, "_ptr", None)

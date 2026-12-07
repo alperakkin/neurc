@@ -26,26 +26,12 @@ def _bind(name, restype, argtypes):
     return module
 
 
-# Matrix Methods
-
 class CMatrix(Structure):
     _fields_ = [
         ("data", M_FLOAT_P),
         ("row_size", UINT32),
         ("col_size", UINT32),
     ]
-
-
-# mat_create(uint32_t rows, uint32_t cols, const m_float * data)
-mat_create = _bind("mat_create", POINTER(CMatrix),
-                   (UINT32, UINT32, M_FLOAT_P))
-
-
-# void mat_destroy(Matrix *matrix);
-mat_destroy = _bind("mat_destroy", None, (POINTER(CMatrix),))
-
-
-# Network Methods
 
 
 class CLayer(Structure):
@@ -109,6 +95,20 @@ CHSAPE_P = POINTER(CShape)
 COPTIMIZER_P = POINTER(COptimizer)
 
 
+# Matrix Methods
+# mat_create(uint32_t rows, uint32_t cols, const m_float * data)
+mat_create = _bind("mat_create", POINTER(CMatrix),
+                   (UINT32, UINT32, M_FLOAT_P))
+
+
+# void mat_destroy(Matrix *matrix);
+mat_destroy = _bind("mat_destroy", None, (POINTER(CMatrix),))
+
+# void mat_multiply_scalar(Matrix *a,  m_float s);
+mat_multiply_scalar = _bind("mat_multiply_scalar", None, (CMATRIX_P, M_FLOAT,))
+
+
+# Network Methods
 # Network *create_network();
 create_network = _bind("create_network", CNETWORK_P, None)
 # void destroy_network(Network *network);
