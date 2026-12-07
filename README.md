@@ -1,5 +1,7 @@
 # neurc
 
+<p align="center"> <img src="resources/logo.png" alt="neurc logo" width="300"> </p>
+
 ![C](https://img.shields.io/badge/language-C-blue.svg)
 ![Python](https://img.shields.io/badge/bindings-Python%20(ctypes)-yellow.svg)
 ![Dependencies](https://img.shields.io/badge/dependencies-stdlib%20%2B%20libm-brightgreen.svg)
@@ -149,15 +151,39 @@ Contributions are welcome! Since `neurc` is built as an educational project, cle
 ### Areas Where You Can Help
 
 - **C Core & Math:** New loss functions (e.g., Cross-Entropy), activation functions (e.g., LeakyReLU, GELU), or weight initialization strategies (Xavier/He).
-- **Performance & Memory:** Valgrind/AddressSanitizer memory leak checks, cache-friendly matrix multiplication improvements, or SIMD optimizations.
+- **Performance & Memory:** Valgrind/AddressSanitizer memory leak checks, cache-friendly matrix multiplication improvements, or OpenMP parallelization optimizations.
 - **Python Bindings:** Expanding `ctypes` wrappers, adding type hints, improving error handling, or writing NumPy compatibility tests.
 - **Examples & Docs:** Adding new classic ML examples (e.g., Iris, Spiral dataset, Autoencoders) or improving inline documentation.
+
+### Building & Testing
+
+The project uses a standard `Makefile` with `gcc` (`-Wall -Wextra -O3 -march=native`) and OpenMP enabled by default (`OMP=1`). *(Note: On macOS, `libomp` via Homebrew is automatically linked when `OMP=1`.)*
+
+```bash
+# Build static library (build/libneurc.a) and C binary (build/neurc)
+make
+
+# Build and run the C binary directly
+make run
+
+# Build the shared library (python/neurc/libneurc.so) for Python ctypes bindings
+make shared
+
+# Build with AddressSanitizer (-fsanitize=address) and debug symbols, then run
+make debug-run
+
+# Build without OpenMP support
+make OMP=0
+
+# Clean build artifacts
+make clean
+```
 
 ### Development Workflow
 
 1. **Fork & Clone** the repository:
    ```bash
-   git clone [https://github.com/](https://github.com/)<your-username>/neurc.git
+   git clone [https://github.com/]https://github.com/alperakkin/neurc.git
    cd neurc
    ```
 2. **Create a Feature Branch:**
@@ -165,8 +191,8 @@ Contributions are welcome! Since `neurc` is built as an educational project, cle
    git checkout -b feat/your-feature-name
    ```
 3. **Build & Verify:**
-   - Ensure the C core compiles cleanly with strict warnings enabled (`-Wall -Wextra`) and zero memory leaks (test with `valgrind` or `-fsanitize=address` if modifying memory allocations).
-   - Rebuild the shared library (`.so` / `.dll`) and verify that existing Python examples (`XOR`, `MNIST`) run without regressions.
+   - Run `make debug-run` to ensure your C changes compile without warnings (`-Wall -Wextra`) and pass AddressSanitizer memory checks.
+   - Run `make clean && make shared` to update `python/neurc/libneurc.so` and verify that existing Python examples (`XOR`, `MNIST`) run without regressions.
 4. **Commit & Pull Request:**
    - Write clear, concise commit messages explaining *what* changed and *why*.
    - Open a Pull Request describing your changes and any relevant test results.

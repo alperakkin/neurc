@@ -159,7 +159,7 @@ void parse_row_to_buffer(
     while (1) {
         if (*p == delimiter || *p == '\0') {
             char saved_char = *p;
-            *p = '\0'; // Hücre sonunu geçici olarak sonlandır
+            *p = '\0';
 
             if (current_col < *cols) {
                 uint32_t idx = (uint32_t)(*rows) * (*cols) + current_col;

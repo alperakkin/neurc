@@ -224,7 +224,7 @@ void backward(Layer *layer, Matrix *gradient, bool is_first_layer)
    
     if (layer->activation_type == SOFTMAX)
     {
-        // softmax + cross-entropy: gradient zaten (tahmin - hedef)
+        
         mat_copy(gradient, layer->delta);
     }
     else
