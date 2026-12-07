@@ -2,10 +2,10 @@ import sys
 from PIL import Image
 import numpy as np
 from neurc.matrix import Matrix
-from neurc.network import Net, Optimizer, Optimizers, Activations
+from neurc.network import Net
 from scipy import ndimage
 
-# uv run mnist.py data/mnist examples/mnis/1.png
+# uv run mnist.py data/mnist examples/mnist/1.png
 PATH = sys.argv[1]
 IMAGE_PATH = sys.argv[2]
 

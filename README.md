@@ -56,6 +56,8 @@ The project is under active development. Core network abstractions, batch traini
 
 `neurc` exposes its C core to Python through a clean, NumPy-compatible API. You can create matrices, configure multi-layer architectures, train models with optimizers like `Adam`, and run inference directly from Python:
 
+### XOR Problem with Neurc
+
 ```python
 import numpy as np
 from neurc.matrix import Matrix
@@ -88,4 +90,83 @@ net.train(x, y, 2000)
 
 # Inference & evaluation
 print(net.predict(x).to_numpy())
-print(net.evaluate(x, y))```
+print(net.evaluate(x, y))
+```
+
+### MNIST Number Classification from Image with Neurc
+
+```python
+import sys
+from PIL import Image
+import numpy as np
+from scipy import ndimage
+from neurc.matrix import Matrix
+from neurc.network import Net
+
+# Usage: uv run mnist.py data/mnist examples/mnist/1.png
+PATH = sys.argv[1]
+IMAGE_PATH = sys.argv[2]
+
+# Open image as grayscale numpy array
+img = Image.open(IMAGE_PATH).convert("L")
+a = np.array(img).astype(np.float32)
+
+# Resize image to MNIST 20x20 bounding box while preserving aspect ratio
+h, w = a.shape
+s = 20.0 / max(h, w)
+img = Image.fromarray(a.astype(np.uint8)).resize(
+    (max(1, round(w * s)), max(1, round(h * s))), Image.Resampling.LANCZOS
+)
+
+# Paste onto 28x28 canvas
+canvas = np.zeros((28, 28), dtype=np.float32)
+r = (28 - img.size[1]) // 2
+c = (28 - img.size[0]) // 2
+canvas[r:r + img.size[1], c:c + img.size[0]] = np.array(img)
+
+# Center the input image by center of mass for better recognition
+cy, cx = ndimage.center_of_mass(canvas)
+canvas = ndimage.shift(canvas, (14 - cy, 14 - cx), order=1)
+
+# Load pre-trained neurc network
+network = Net.load_model(path=PATH)
+
+# Normalize pixel values between 0.0 and 1.0
+input_matrix = Matrix((1, 784), canvas.reshape(1, 784))
+input_matrix *= (1.0 / 255.0)
+
+# Run inference
+prediction = np.argmax(network.predict(input_matrix).to_numpy())
+print(f"Number in the image is: {prediction}")
+```
+
+---
+
+## Contributing
+
+Contributions are welcome! Since `neurc` is built as an educational project, clean, readable, and well-documented code is valued above clever micro-optimizations.
+
+### Areas Where You Can Help
+
+- **C Core & Math:** New loss functions (e.g., Cross-Entropy), activation functions (e.g., LeakyReLU, GELU), or weight initialization strategies (Xavier/He).
+- **Performance & Memory:** Valgrind/AddressSanitizer memory leak checks, cache-friendly matrix multiplication improvements, or SIMD optimizations.
+- **Python Bindings:** Expanding `ctypes` wrappers, adding type hints, improving error handling, or writing NumPy compatibility tests.
+- **Examples & Docs:** Adding new classic ML examples (e.g., Iris, Spiral dataset, Autoencoders) or improving inline documentation.
+
+### Development Workflow
+
+1. **Fork & Clone** the repository:
+   ```bash
+   git clone [https://github.com/](https://github.com/)<your-username>/neurc.git
+   cd neurc
+   ```
+2. **Create a Feature Branch:**
+   ```bash
+   git checkout -b feat/your-feature-name
+   ```
+3. **Build & Verify:**
+   - Ensure the C core compiles cleanly with strict warnings enabled (`-Wall -Wextra`) and zero memory leaks (test with `valgrind` or `-fsanitize=address` if modifying memory allocations).
+   - Rebuild the shared library (`.so` / `.dll`) and verify that existing Python examples (`XOR`, `MNIST`) run without regressions.
+4. **Commit & Pull Request:**
+   - Write clear, concise commit messages explaining *what* changed and *why*.
+   - Open a Pull Request describing your changes and any relevant test results.
