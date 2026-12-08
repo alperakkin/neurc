@@ -1,6 +1,6 @@
 from pathlib import Path
 from ctypes import CDLL
-from ctypes import c_float, c_uint32, c_char_p, c_void_p, POINTER, Structure, CFUNCTYPE
+from ctypes import c_float, c_uint32, c_char_p, c_void_p, c_bool, POINTER, Structure, CFUNCTYPE
 
 
 SHARED_LIB = Path(__file__).parent / "libneurc.so"
@@ -17,6 +17,7 @@ VOID = c_void_p
 M_FLOAT_P = POINTER(M_FLOAT)
 CHAR_P = c_char_p
 ENUM = UINT32
+BOOL = c_bool
 
 
 def _bind(name, restype, argtypes):
@@ -86,13 +87,21 @@ class CShape(Structure):
         ("output", UINT32)
     ]
 
+
 # pointer definitions
-
-
 CNETWORK_P = POINTER(CNetwork)
 CMATRIX_P = POINTER(CMatrix)
 CHSAPE_P = POINTER(CShape)
 COPTIMIZER_P = POINTER(COptimizer)
+
+
+class CDataLoader(Structure):
+    _fields_ = [
+        ("train_x", CMATRIX_P),
+        ("train_y", CMATRIX_P),
+        ("test_x", CMATRIX_P),
+        ("test_y", CMATRIX_P),
+    ]
 
 
 # Matrix Methods
@@ -100,6 +109,7 @@ COPTIMIZER_P = POINTER(COptimizer)
 mat_create = _bind("mat_create", POINTER(CMatrix),
                    (UINT32, UINT32, M_FLOAT_P))
 
+CDATALOADER_P = POINTER(CDataLoader)
 
 # void mat_destroy(Matrix *matrix);
 mat_destroy = _bind("mat_destroy", None, (POINTER(CMatrix),))
@@ -139,3 +149,12 @@ set_optimizer = _bind("set_optimizer", None, (CNETWORK_P, COPTIMIZER_P))
 save_model = _bind("save_model", None, (CHAR_P, CNETWORK_P))
 # Network *load_model(const char* model_name);
 load_model = _bind("load_model", CNETWORK_P, (CHAR_P,))
+
+
+# Data Loader Methods
+# DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
+create_dataloader = _bind(
+    "create_dataloader", CDATALOADER_P, (CHAR_P, UINT32, BOOL, UINT32, M_FLOAT,))
+
+# void destroy_dataloader(DataLoader *dl);
+destroy_dataloader = _bind("destroy_dataloader", None, (CDATALOADER_P,))

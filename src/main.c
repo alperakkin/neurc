@@ -27,7 +27,7 @@ void print_usage(const char *prog_name) {
 }
 
 void run_train(const char *model_path, const char *train_csv_path, uint32_t epochs, m_float lr, OptimizerType opt_type) {
-    printf("Training started (Dataset: %s, Epochs: %u, Learning Rate: %f)...\n", train_csv_path, epochs, lr);
+    printf("Training started (Matrix: %s, Epochs: %u, Learning Rate: %f)...\n", train_csv_path, epochs, lr);
 
     Network *network = create_network();
     add_layer(network, (Shape){.input = 784, .output = 64}, RELU);
@@ -79,15 +79,15 @@ void run_predict(const char *model_path, const char *csv_path) {
         .func_str = string_to_m_float
     };
 
-    Dataset *ds = load_from_csv(csv_path, true, ',', norm);
+    Matrix *ds = load_from_csv(csv_path, true, ',', norm);
     if (!ds) {
         fprintf(stderr, "Error: Could not load CSV file: %s\n", csv_path);
         exit(1);
     }
 
-    uint32_t x_col_size = ds->matrix->col_size - 1; // 784
-    Matrix *single_x = mat_create(ds->matrix->row_size, x_col_size, NULL);
-    mat_slice_cols(ds->matrix, single_x, 1, x_col_size);
+    uint32_t x_col_size = ds->col_size - 1; // 784
+    Matrix *single_x = mat_create(ds->row_size, x_col_size, NULL);
+    mat_slice_cols(ds, single_x, 1, x_col_size);
     mat_multiply_scalar(single_x, 1.0 / 255.0);
 
     Network *network = load_model(model_path);

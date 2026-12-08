@@ -33,32 +33,32 @@ DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_h
         .func_str = string_to_m_float
     };
 
-    Dataset *ds = load_from_csv(path,true,',', norm);
+    Matrix *ms = load_from_csv(path,true,',', norm);
 
-    uint32_t train_row_count = (uint32_t)(ds->matrix->row_size * .8);
-    uint32_t test_row_count =  ds->matrix->row_size - train_row_count;
-    uint32_t x_col_size = ds->matrix->col_size-1;
+    uint32_t train_row_count = (uint32_t)(ms->row_size * .8);
+    uint32_t test_row_count =  ms->row_size - train_row_count;
+    uint32_t x_col_size = ms->col_size-1;
     uint32_t y_col_size =  1;
     uint32_t x_start_col = (label_col == 0) ? 1 : 0;
 
-    Matrix *full_x = mat_create(ds->matrix->row_size, x_col_size, NULL);
-    Matrix *full_y = mat_create(ds->matrix->row_size, y_col_size, NULL);
+    Matrix *full_x = mat_create(ms->row_size, x_col_size, NULL);
+    Matrix *full_y = mat_create(ms->row_size, y_col_size, NULL);
     if (!full_x || !full_y) panic("Test train split error", NEURC_ALLOC_ERROR);
 
-    mat_slice_cols(ds->matrix, full_x, x_start_col, x_col_size);
-    mat_slice_cols(ds->matrix, full_y, label_col, y_col_size);
+    mat_slice_cols(ms, full_x, x_start_col, x_col_size);
+    mat_slice_cols(ms, full_y, label_col, y_col_size);
     
     if (x_scale != 1.0) mat_multiply_scalar(full_x, x_scale);
     
     
 
-    u_int32_t *indices = malloc(sizeof(uint32_t) * ds->matrix->row_size);
-    shuffle_indices(indices, ds->matrix->row_size);
-    Matrix *shuffled_x = mat_create(ds->matrix->row_size, x_col_size, NULL);
-    Matrix *shuffled_y = mat_create(ds->matrix->row_size, y_col_size, NULL);
+    u_int32_t *indices = malloc(sizeof(uint32_t) * ms->row_size);
+    shuffle_indices(indices, ms->row_size);
+    Matrix *shuffled_x = mat_create(ms->row_size, x_col_size, NULL);
+    Matrix *shuffled_y = mat_create(ms->row_size, y_col_size, NULL);
     
-    mat_gather_rows(full_x, shuffled_x, indices, ds->matrix->row_size);
-    mat_gather_rows(full_y, shuffled_y, indices, ds->matrix->row_size);
+    mat_gather_rows(full_x, shuffled_x, indices, ms->row_size);
+    mat_gather_rows(full_y, shuffled_y, indices, ms->row_size);
     
 
     Matrix *final_y = shuffled_y;
@@ -69,7 +69,7 @@ DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_h
 
 
     
-        onehot_y = mat_create(ds->matrix->row_size, num_classes, NULL);
+        onehot_y = mat_create(ms->row_size, num_classes, NULL);
         mat_one_hot(shuffled_y, onehot_y, num_classes);
         final_y = onehot_y;
         
@@ -110,7 +110,7 @@ DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_h
     mat_destroy(shuffled_x);
     mat_destroy(shuffled_y);
     mat_destroy(onehot_y);
-    destroy_dataset(ds);
+
     return dl;
 }
 
@@ -184,16 +184,12 @@ void parse_row_to_buffer(
 }
 
 
-Dataset *load_from_csv(const char *path, bool has_header, char delimiter, NormalizerFunc normalizer)
+Matrix *load_from_csv(const char *path, bool has_header, char delimiter, NormalizerFunc normalizer)
 {
     FILE *fd = fopen(path, "r");
     if (!fd) panic("Load CSV: Cannot open file", NEURC_FILE_ERROR);
 
-    Dataset *dataset = calloc(1, sizeof(Dataset));
-    if (!dataset) {
-        fclose(fd);
-        panic("Load CSV:", NEURC_ALLOC_ERROR);
-    }
+
 
     uint32_t rows = 0, cols = 0, row_cap = 64;
     m_float *buffer = NULL;
@@ -203,7 +199,6 @@ Dataset *load_from_csv(const char *path, bool has_header, char delimiter, Normal
     char *line_buf = malloc(line_cap);
     if (!line_buf) {
         fclose(fd);
-        free(dataset);
         panic("Load CSV:", NEURC_ALLOC_ERROR);
     }
 
@@ -230,7 +225,6 @@ Dataset *load_from_csv(const char *path, bool has_header, char delimiter, Normal
                         fclose(fd);
                         free(line_buf);
                         free(buffer);
-                        free(dataset);
                         panic("Load CSV:", NEURC_ALLOC_ERROR);
                     }
                     line_buf = tmp;
@@ -254,9 +248,8 @@ Dataset *load_from_csv(const char *path, bool has_header, char delimiter, Normal
 
     Matrix *mat = mat_create(rows, cols, buffer);
     free(buffer);
-    dataset->matrix = mat;
-   
-    return dataset;
+    
+    return mat;
 }
 
 
@@ -272,10 +265,3 @@ void destroy_dataloader(DataLoader *dl)
     free(dl);
 }
 
-
-void destroy_dataset(Dataset *ds)
-{
-    if(!ds) panic("Data Set not found", NEURC_ALLOC_ERROR);
-    if(ds->matrix) mat_destroy(ds->matrix);
-
-}

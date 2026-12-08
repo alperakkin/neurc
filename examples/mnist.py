@@ -40,6 +40,11 @@ input_matrix = Matrix((1, 784), canvas.reshape(1, 784))
 input_matrix *= x_scale
 
 
-prediction = np.argmax(network.predict(input_matrix).to_numpy())
+raw_prediction = network.predict(input_matrix).to_numpy()
+prediction = np.argmax(raw_prediction)
+
 
 print(f"Number in the image is: {prediction}")
+print("-"*20)
+print("\n\n")
+print(raw_prediction)

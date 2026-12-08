@@ -124,8 +124,8 @@ class Net:
     def save_model(self, path: str) -> None:
         _neurc.save_model(path.encode(), self._ptr)
 
-    def train(self, input: Matrix = None, target: Matrix = None, epoch_size: int = 10) -> None:
-        _neurc.train(self._ptr, input._ptr, target._ptr, epoch_size)
+    def train(self, train_x: Matrix = None, train_y: Matrix = None, epoch_size: int = 10) -> None:
+        _neurc.train(self._ptr, train_x._ptr, train_y._ptr, epoch_size)
 
     def evaluate(self, test_x: Matrix, test_y: Matrix, metric: str = None, threshold: float = 0.5) -> dict:
         is_multi_column = self._layers[-1]['shape'][1] > 1
