@@ -95,7 +95,7 @@ class Net:
     def optimizer(self) -> Optimizer:
         return self._optimizer
 
-    @batch_size.setter
+    @optimizer.setter
     def optimizer(self, optimizer: Optimizer) -> None:
         _neurc.set_optimizer(self._ptr, optimizer._c)
         self._optimizer = optimizer
