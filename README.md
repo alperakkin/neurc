@@ -22,7 +22,7 @@ Live terminal dashboard tracking layer shapes, activation statistics, gradient h
 
 Inference and prediction output:
 
-![neurc prediction output](resources/predict.png)
+![neurc prediction output](resources/prediction.png)
 
 ---
 
