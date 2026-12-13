@@ -62,16 +62,21 @@ for i in range(3000):
         print("Loss:", loss)
 
 
-x_batch = x_test[0:B]
-x_onehot = np.eye(65, dtype=np.float32)[x_batch]
-test_mat = Matrix((B, 65), x_onehot)
+T = 0.5  # temperature
 
+current = stoi['\n']
 
-logit = net.network_forward(test_mat)
-probs = logit.to_numpy()
+out = [current]
+eye = np.eye(65, dtype=np.float32)
 
+for _ in range(300):
+    x = Matrix((1, 65), eye[[current]])
+    logit = net.network_forward(x).to_numpy()[0]
+    z = logit / T
+    z = z - z.max()
+    p = np.exp(z.astype(np.float64))
+    p = p / p.sum()
+    current = rng.choice(65, p=p)
+    out.append(current)
 
-pred_ids = np.argmax(probs, axis=1)
-
-print("Girdi (x)  :", decode(x_batch))
-print("Tahmin (y) :", decode(pred_ids))
+print(decode(out))
