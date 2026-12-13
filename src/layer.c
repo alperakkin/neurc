@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <math.h>
 
 
 
@@ -33,7 +34,10 @@ Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations act
 
     layer->activation_type = activation_type;
     assert_created_layer(layer);
-    random_fill(layer->weights, -1, 1);
+    m_float a = sqrtf(6.0f / input_count);
+    if(activation_type == LINEAR) a *= 0.1f;
+
+    random_fill(layer->weights, -a, a);
     assign_activation(layer);
 
 
@@ -80,7 +84,10 @@ void assign_activation(Layer *layer)
             layer->activation_function = sigmoid_func;
             layer->derivative_function = derive_sigmoid_func;
             break;
-    
+        case LINEAR:
+            layer->activation_function = linear_func;
+            layer->derivative_function = derive_linear;
+            break;
         default:
             break;
     }

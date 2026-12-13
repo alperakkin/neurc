@@ -15,6 +15,7 @@ M_FLOAT = c_float
 UINT32 = c_uint32
 VOID = c_void_p
 M_FLOAT_P = POINTER(M_FLOAT)
+UINT32_P = POINTER(c_uint32)
 CHAR_P = c_char_p
 ENUM = UINT32
 BOOL = c_bool
@@ -150,6 +151,15 @@ save_model = _bind("save_model", None, (CHAR_P, CNETWORK_P))
 # Network *load_model(const char* model_name);
 load_model = _bind("load_model", CNETWORK_P, (CHAR_P,))
 
+# void network_forward(Network *network, Matrix *input);
+network_forward = _bind("network_forward", None, (CNETWORK_P, CMATRIX_P))
+# void network_backward(Network *network, Matrix *gradient);
+network_backward = _bind("network_backward", None, (CNETWORK_P, CMATRIX_P))
+# void network_step(Network *network);
+network_step = _bind("network_step", None, (CNETWORK_P,))
+# Matrix *network_output(Network *network);
+network_output = _bind("network_output", CMATRIX_P, (CNETWORK_P,))
+
 
 # Data Loader Methods
 # DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
@@ -158,3 +168,16 @@ create_dataloader = _bind(
 
 # void destroy_dataloader(DataLoader *dl);
 destroy_dataloader = _bind("destroy_dataloader", None, (CDATALOADER_P,))
+
+
+# Loss Methods
+# m_float mean_square_error(Matrix *output, Matrix *target);
+mean_square_error = _bind("mean_square_error", M_FLOAT, (CMATRIX_P, CMATRIX_P))
+# m_float softmax_cross_entropy(const Matrix *logit,  Matrix *gradient, const uint32_t *labels);
+softmax_cross_entropy = _bind("softmax_cross_entropy", M_FLOAT, (CMATRIX_P, CMATRIX_P, UINT32_P,))
+# void gradient_loss(Matrix *output, Matrix *target, Matrix *gradient)
+gradient_loss = _bind("gradient_loss", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
+
+
+# Seed Method
+seed = _bind("seed", None, (UINT32,))

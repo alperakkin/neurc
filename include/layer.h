@@ -40,6 +40,7 @@ void assign_activation(Layer *layer);
 void assert_created_layer(Layer *layer);
 void destroy_layer(Layer *layer);
 
+
 void forward(Layer *layer, const Matrix *input, bool prediction);
 void backward(Layer *layer, Matrix *gradient, bool is_first_layer);
 

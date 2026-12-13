@@ -70,6 +70,57 @@ void destroy_network(Network *network)
     free(network);
 }
 
+
+
+void network_forward(Network *network, Matrix *input)
+{
+    if (network->layers[0]->batch_size != input->row_size) {
+        for (uint32_t index = 0; index < network->length; index++) {
+            layer_resize_batch(network->layers[index], input->row_size);
+        }
+    }
+
+    for (uint32_t index = 0; index < network->length; index++)
+    {
+        if (index == 0) 
+            forward(network->layers[index], input, FORWARD_TRANING);
+        else
+            forward(network->layers[index], network->layers[index - 1]->post_activation, FORWARD_TRANING);
+    }
+
+}
+
+void network_backward(Network *network, Matrix *gradient)
+{
+    for (uint32_t index = network->length; index-- > 0; )
+    {
+        bool is_first_layer = (index == 0);
+        if (index == network->length - 1) 
+            backward(network->layers[index], gradient, is_first_layer);
+        else
+            backward(network->layers[index], network->layers[index + 1]->dX, is_first_layer);
+
+
+    }
+
+}
+
+void network_step(Network *network)
+{
+    if (network->optimizer->type == OPT_ADAM) {
+        network->optimizer->t++;
+    }
+
+    for (uint32_t index = network->length; index-- > 0; )
+        optimizer_step(network->optimizer, network->layers[index]);
+
+}
+Matrix *network_output(Network *network)
+{
+    if (!network || network->length == 0) panic("network_output", NEURC_ALLOC_ERROR);
+    return network->layers[network->length - 1]->post_activation;
+}
+
 void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
 {
     if (!network || !input || !target) panic("Train", NEURC_ALLOC_ERROR);
@@ -107,13 +158,7 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
             bool is_partial_batch = (current_batch != configured_batch);
 
             
-            if (network->layers[0]->batch_size != current_batch) {
-                for (uint32_t index = 0; index < network->length; index++) {
-                    layer_resize_batch(network->layers[index], current_batch);
-                }
-            }
-
-            
+  
             Matrix *batch_x  = is_partial_batch ? mat_create(current_batch, input->col_size, NULL)  : full_batch_x;
             Matrix *batch_y  = is_partial_batch ? mat_create(current_batch, target->col_size, NULL) : full_batch_y;
             Matrix *gradient = is_partial_batch ? mat_create(current_batch, target->col_size, NULL) : full_gradient;
@@ -122,35 +167,15 @@ void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
             mat_slice_rows(target, batch_y, start, current_batch);
 
             
-            for (uint32_t index = 0; index < network->length; index++)
-            {
-                if (index == 0) 
-                    forward(network->layers[index], batch_x, FORWARD_TRANING);
-                else
-                    forward(network->layers[index], network->layers[index - 1]->post_activation, FORWARD_TRANING);
-            }
+            network_forward(network, batch_x);
 
             gradient_loss(network->layers[network->length - 1]->post_activation, batch_y, gradient);
             m_float batch_loss = mean_square_error(network->layers[network->length - 1]->post_activation, batch_y);
             epoch_loss += batch_loss;
             batch_count++;
 
-            
-            if (network->optimizer->type == OPT_ADAM) {
-                network->optimizer->t++;
-            }
-
-            
-            for (uint32_t index = network->length; index-- > 0; )
-            {
-                bool is_first_layer = (index == 0);
-                if (index == network->length - 1) 
-                    backward(network->layers[index], gradient, is_first_layer);
-                else
-                    backward(network->layers[index], network->layers[index + 1]->dX, is_first_layer);
-
-                optimizer_step(network->optimizer, network->layers[index]);
-            }
+            network_backward(network, gradient);
+            network_step(network);
 
             
             if (is_partial_batch) {

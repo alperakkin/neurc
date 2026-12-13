@@ -21,6 +21,16 @@ m_float tanh_func(m_float val)
 
 }
 
+m_float linear_func(m_float val)
+{
+    return val;
+}
+
+m_float derive_linear(m_float val)
+{
+    return 1.0;
+}
+
 m_float derive_sigmoid_func(m_float val)
 {
     return (m_float) sigmoid_func(val) * (1-sigmoid_func(val));

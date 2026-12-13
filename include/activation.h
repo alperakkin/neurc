@@ -9,12 +9,15 @@ void softmax_func(Matrix *m);
 m_float derive_sigmoid_func(m_float val);
 m_float derive_tanh_func(m_float val);
 m_float derive_relu_func(m_float val);
+m_float linear_func(m_float val);
+m_float derive_linear(m_float val);
 
 typedef enum {
     SIGMOID,
     RELU,
     TANH,
-    SOFTMAX
+    SOFTMAX,
+    LINEAR
 
 } Activations;
 #endif
