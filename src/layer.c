@@ -223,7 +223,7 @@ void forward(Layer *layer, const Matrix *input, bool prediction)
 }
 
 
-void backward(Layer *layer, Matrix *gradient, bool is_first_layer)
+void backward(Layer *layer, Matrix *gradient, bool skip_input_grad)
 {   
     assert_created_layer(layer);
     assert_matrix_is_allocated(gradient);
@@ -243,7 +243,7 @@ void backward(Layer *layer, Matrix *gradient, bool is_first_layer)
 
     compute_weights_gradient(layer);
     compute_bias_gradient(layer);
-    if (!is_first_layer) compute_input_gradient(layer);
+    if (!skip_input_grad) compute_input_gradient(layer);
  
 }
 

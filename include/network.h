@@ -17,6 +17,7 @@ typedef struct {
     m_float loss;
     Layer **layers;
     Optimizer *optimizer;
+    bool needs_input_grad;
     
 } Network;
 

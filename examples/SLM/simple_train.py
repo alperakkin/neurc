@@ -19,6 +19,7 @@ net = Net([
 ])
 net.batch_size = N
 net.optimizer = Optimizer(Optimizers.ADAM, lr=0.01)
+net.needs_input_grad = False
 
 for step in range(300):
     logit = net.network_forward(x)

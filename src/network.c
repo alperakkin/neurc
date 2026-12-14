@@ -20,6 +20,7 @@ Network *create_network()
     network->epoch_size = 0;
     network->layers = NULL;
     network->optimizer = NULL;
+    network->needs_input_grad = false;
 
     return network;
 }
@@ -94,11 +95,11 @@ void network_backward(Network *network, Matrix *gradient)
 {
     for (uint32_t index = network->length; index-- > 0; )
     {
-        bool is_first_layer = (index == 0);
+        bool skip_input_grad = (index == 0 && !network->needs_input_grad);
         if (index == network->length - 1) 
-            backward(network->layers[index], gradient, is_first_layer);
+            backward(network->layers[index], gradient, skip_input_grad);
         else
-            backward(network->layers[index], network->layers[index + 1]->dX, is_first_layer);
+            backward(network->layers[index], network->layers[index + 1]->dX, skip_input_grad);
 
 
     }

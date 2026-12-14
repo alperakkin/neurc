@@ -42,7 +42,7 @@ void destroy_layer(Layer *layer);
 
 
 void forward(Layer *layer, const Matrix *input, bool prediction);
-void backward(Layer *layer, Matrix *gradient, bool is_first_layer);
+void backward(Layer *layer, Matrix *gradient, bool skip_input_grad);
 
 
 

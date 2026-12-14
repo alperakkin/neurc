@@ -33,6 +33,7 @@ void assert_matrix_size(const Matrix *m , uint32_t row, uint32_t col);
 void assert_matrix_is_allocated(const Matrix *m);
 void assert_matrixes_have_identical_shape(const Matrix *a, const Matrix *b);
 void assert_matmul_shapes(const Matrix * a, const Matrix *b);
+void assert_shape(uint32_t src_size, uint32_t dest_size);
 
 void mat_add(Matrix *a, const Matrix *b);
 void mat_sub(Matrix *a, const Matrix *b);
@@ -48,4 +49,6 @@ void mat_slice_rows(const Matrix *src, Matrix *dest, uint32_t start_row, uint32_
 void mat_slice_cols(const Matrix *src, Matrix *dest, uint32_t start_col, uint32_t col_count);
 void mat_gather_rows(const Matrix *src, Matrix *dest, const uint32_t *indices, uint32_t count);
 void mat_one_hot(const Matrix *labels, Matrix *dest, uint32_t num_classes);
+void mat_gather_embed(const Matrix *table, Matrix *dest, const uint32_t *indices, uint32_t count);
+void mat_scatter_add_embed(const Matrix *dOut, Matrix *dTable, const uint32_t *indices, uint32_t count);
 #endif

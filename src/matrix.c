@@ -325,6 +325,38 @@ void mat_gather_rows(const Matrix *src, Matrix *dest, const uint32_t *indices, u
     }
 }
 
+void assert_shape(uint32_t src_size, uint32_t dest_size)
+{
+    if (src_size != dest_size) panic("source and destination sizes are not identical", NEURC_INCORRECT_SHAPE);
+}
+
+void mat_gather_embed(const Matrix *table, Matrix *dest, const uint32_t *indices, uint32_t count)
+{
+    assert_matrix_is_allocated(table);
+    assert_matrix_is_allocated(dest);
+    uint32_t D = table->col_size;
+    assert_shape(get_size(dest), count * D);
+    for(uint32_t i=0; i< count; i++)
+    {
+        if(indices[i] >= table->row_size) panic("Indice error in mat embed", NEURC_INCORRECT_SHAPE);
+        memcpy(dest->data + i*D, table->data + indices[i] * D, sizeof(m_float)*D);
+    }
+    
+}
+
+
+void mat_scatter_add_embed(const Matrix *dOut, Matrix *dTable, const uint32_t *indices, uint32_t count)
+{
+    uint32_t D = dTable->col_size;
+    memset(dTable->data, 0, sizeof(m_float) * get_size(dTable));
+    for(uint32_t i=0; i< count; i++)
+    {
+      if(indices[i] >= dTable->row_size) panic("Indice error in mat scatter", NEURC_INCORRECT_SHAPE);   
+      for(uint32_t j=0; j<D; j++)  dTable->data[indices[i] * D + j] += dOut->data[i * D + j];
+    }
+
+}
+
 void mat_one_hot(const Matrix *labels, Matrix *dest, uint32_t num_classes)
 {
     assert_matrix_is_allocated(labels);

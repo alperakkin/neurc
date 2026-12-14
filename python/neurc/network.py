@@ -1,17 +1,21 @@
 from . import _neurc
 from .matrix import Matrix
 from .optimizers import Optimizers, Optimizer, Activations
+from .embedding import Embedding
 from enum import IntEnum
 import numpy as np
 
 
 class Net:
-    def __init__(self, layers: list | None = None) -> None:
+    def __init__(self, layers: list | None = None, embedding: Embedding | None = None) -> None:
         self._ptr = _neurc.create_network()
         self._layers = []
         self._batch_size = 0
         self._optimizer = None
         self.__init__layers(layers)
+        self.embedding = embedding
+        if embedding is not None:
+            self.needs_input_grad = True
 
     def __init__layers(self, layers: list | None) -> None:
         if isinstance(layers, list):
@@ -31,6 +35,10 @@ class Net:
         self._layers.append({'shape': shape, 'activation': activation})
 
     @property
+    def input_grad(self) -> Matrix:
+        return Matrix._from_ptr(self._ptr.contents.layers[0].contents.dX, owns=False)
+
+    @property
     def batch_size(self) -> int:
         return self._batch_size
 
@@ -42,7 +50,14 @@ class Net:
         _neurc.set_batch_size(self._ptr, value)
         self._batch_size = value
 
-    # # void set_optimizer(Network *network, Optimizer *opt);
+    @property
+    def needs_input_grad(self) -> bool:
+        return bool(self._ptr.contents.needs_input_grad)
+
+    @needs_input_grad.setter
+    def needs_input_grad(self, value: bool) -> None:
+        self._ptr.contents.needs_input_grad = value
+
     @property
     def optimizer(self) -> Optimizer:
         return self._optimizer
@@ -76,15 +91,21 @@ class Net:
     def save_model(self, path: str) -> None:
         _neurc.save_model(path.encode(), self._ptr)
 
-    def network_forward(self, inp: Matrix) -> Matrix:
+    def forward(self, inp: Matrix) -> Matrix:
+        if self.embedding:
+            inp = self.embedding.forward(inp)
         _neurc.network_forward(self._ptr, inp._ptr)
         return Matrix._from_ptr(_neurc.network_output(self._ptr), owns=False)
 
-    def network_backward(self, grad: Matrix = None) -> None:
+    def backward(self, grad: Matrix = None) -> None:
         _neurc.network_backward(self._ptr, grad._ptr)
+        if self.embedding:
+            self.embedding.backward(self.input_grad)
 
-    def network_step(self) -> None:
+    def step(self) -> None:
         _neurc.network_step(self._ptr)
+        if self.embedding is not None:
+            self.embedding.step(self._ptr.contents.optimizer, self._batch_size)
 
     def train(self, train_x: Matrix = None, train_y: Matrix = None, epoch_size: int = 10) -> None:
         _neurc.train(self._ptr, train_x._ptr, train_y._ptr, epoch_size)

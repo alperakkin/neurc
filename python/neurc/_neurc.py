@@ -78,7 +78,8 @@ class CNetwork(Structure):
         ("epoch_size", UINT32),
         ("loss", M_FLOAT),
         ("layers", POINTER(POINTER(CLayer))),
-        ("optimizer", POINTER(COptimizer))
+        ("optimizer", POINTER(COptimizer)),
+        ("needs_input_grad", BOOL)
     ]
 
 
@@ -105,6 +106,23 @@ class CDataLoader(Structure):
     ]
 
 
+class CEmbedding(Structure):
+    _fields_ = [
+        ("vocab_size", UINT32),
+        ("dim", UINT32),
+        ("table", CMATRIX_P),
+        ("dTable", CMATRIX_P),
+        ("mTable", CMATRIX_P),
+        ("vTable", CMATRIX_P),
+        ("ids", UINT32_P),
+        ("id_count", UINT32),
+        ("id_capacity", UINT32)
+    ]
+
+
+CEMBEDDING_P = POINTER(CEmbedding)
+
+
 # Matrix Methods
 # mat_create(uint32_t rows, uint32_t cols, const m_float * data)
 mat_create = _bind("mat_create", POINTER(CMatrix),
@@ -117,6 +135,11 @@ mat_destroy = _bind("mat_destroy", None, (POINTER(CMatrix),))
 
 # void mat_multiply_scalar(Matrix *a,  m_float s);
 mat_multiply_scalar = _bind("mat_multiply_scalar", None, (CMATRIX_P, M_FLOAT,))
+
+# void mat_gather_embed(const Matrix *table, Matrix *dest, const uint32_t *indices, uint32_t count);
+mat_gather_embed = _bind("mat_gather_embed", None, (CMATRIX_P, CMATRIX_P, UINT32_P, UINT32))
+# void mat_scatter_add_embed(const Matrix *dOut, Matrix *dTable, const uint32_t *indices, uint32_t count);
+mat_scatter_add_embed = _bind("mat_scatter_add_embed", None, (CMATRIX_P, CMATRIX_P, UINT32_P, UINT32))
 
 
 # Network Methods
@@ -181,3 +204,17 @@ gradient_loss = _bind("gradient_loss", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
 
 # Seed Method
 seed = _bind("seed", None, (UINT32,))
+
+
+# Embeddings
+#  Embedding *create_embedding(uint32_t vocab_size, uint32_t dim);
+create_embedding = _bind("create_embedding", CEMBEDDING_P, (UINT32, UINT32))
+# void destroy_embedding(Embedding *embed);
+destroy_embedding = _bind("destroy_embedding", None, (CEMBEDDING_P,))
+
+# Matrix *embedding_forward(Embedding *embed, const uint32_t *ids, uint32_t batch_size, uint32_t context_len)
+embedding_forward = _bind("embedding_forward", CMATRIX_P, (CEMBEDDING_P, UINT32_P, UINT32, UINT32))
+# void embedding_backward(Embedding *embed, const Matrix *dOut);
+embedding_backward = _bind("embedding_backward", None, (CEMBEDDING_P, CMATRIX_P))
+# void embedding_step(Embedding *embed, const Optimizer *opt, uint32_t batch_size)
+embedding_step = _bind("embedding_step", None, (CEMBEDDING_P, COPTIMIZER_P, UINT32))

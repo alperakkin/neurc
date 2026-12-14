@@ -3,6 +3,7 @@ import numpy as np
 from neurc.matrix import Matrix
 from neurc.network import Net, Activations, Optimizer, Optimizers
 from neurc.dataloader import DataLoader
+from neurc.utils import seed
 
 
 # uv run mnist.py  examples/mnist/mnist.csv data/mnist
@@ -16,9 +17,11 @@ layers = [
     {'shape': (64, 10), 'activation': Activations.SOFTMAX},
 ]
 
+seed(0)
+
 net = Net(layers=layers)
 net.batch_size = 64
-net.optimizer = Optimizer(Optimizers.ADAM, lr=0.05,
+net.optimizer = Optimizer(Optimizers.ADAM, lr=0.03,
                           beta1=.9, beta2=.999, epsilon=1e-8)
 
 
