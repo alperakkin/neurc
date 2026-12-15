@@ -42,20 +42,20 @@ ids = encode(text)
 
 # Hyper Params
 V = len(vocab)  # Vocabulary Size
-C = 20    # Context Window
-D = 24   # Embedding Size
-H = 256  # Hidden Layers Neuron Count
+C = 16    # Context Window
+D = 16   # Embedding Size
+H = 128  # Hidden Layers Neuron Count
 B = 64   # Batch Size
-T = 0.5  # temperature
-EPOCHS = 50000
+T = 0.7  # temperature
+STEPS = 50000
 
+seed(0)
 n = int(len(ids) * 0.9)
 train_ids = ids[:n]
 test_ids = ids[n:]
 
 embedding = Embedding(V, D)
 
-seed(0)
 rng = np.random.default_rng(0)
 
 layers_original = [
@@ -63,14 +63,10 @@ layers_original = [
     {'shape': (H, V), 'activation': Activations.LINEAR},
 ]
 
-layers_trial = [{'shape': (C * D, 192), 'activation': Activations.RELU},
-                {'shape': (192, 128),   'activation': Activations.RELU},
-                {'shape': (128, V),     'activation': Activations.LINEAR}]
-
 
 mlp_net = Net(layers=layers_original, embedding=embedding)
 mlp_net.batch_size = B
-mlp_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.003)
+mlp_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.005)
 grad = Matrix((B, V))
 offsets = np.arange(C)
 
@@ -81,7 +77,7 @@ out = [current]
 eye = np.eye(65, dtype=np.float32)
 
 #  Training
-for i in range(EPOCHS):
+for i in range(STEPS):
     idx = rng.integers(0, len(train_ids) - C, size=B)
     x_batch = train_ids[idx[:, None] + offsets]  # (B, 8)
     y_batch = train_ids[idx + C]                 # (B,)
@@ -90,8 +86,6 @@ for i in range(EPOCHS):
     loss = Loss.softmax_cross_entropy(logit, grad, y_batch)
     mlp_net.backward(grad)
     mlp_net.step()
-    if EPOCHS > 35000:
-        mlp_net.optimizer.learning_rate = 0.001
 
     if i % 100 == 0:
         print(f"Step {i:4d} | Loss: {loss:.4f}")
@@ -137,70 +131,6 @@ def generate(prompt: str, max_new_tokens: int = 300, temperature: float = 0.75, 
     return decode(out)
 
 
-def normalize_prompt(text: str) -> str:
-    text = text.strip()
-    if not text:
-        return text
-
-    tr_map = {"i": "İ", "ı": "I", "ğ": "Ğ", "ü": "Ü", "ş": "Ş", "ö": "Ö", "ç": "Ç"}
-    first = tr_map.get(text[0], text[0].upper())
-    text = first + text[1:]
-
-    lower = text.lower()
-    question_words = ("kim", "ne", "nasıl", "naber", "neden", "nerede", "kaç", "mı", "mi", "mu", "mü", "misin", "musun")
-    if not text.endswith(("?", "!", ".")) and any(w in lower for w in question_words):
-        text += "?"
-
-    return text
-
-
-def generate_chat(user_message: str, max_new_tokens: int = 200, temperature: float = 0.6, top_k: int = 6) -> str:
-    formatted_prompt = f"\n\nSoru: {user_message.strip()}\nCevap:"
-    prompt_ids = [stoi[ch] for ch in formatted_prompt if ch in stoi]
-    space_id = stoi.get(' ', 0)
-    context = ([space_id] * (C - len(prompt_ids)) + prompt_ids) if len(prompt_ids) < C else prompt_ids[-C:]
-
-    if len(prompt_ids) < C:
-        context = [space_id] * (C - len(prompt_ids)) + prompt_ids
-    else:
-        context = prompt_ids[-C:]
-
-    generated_ids = []
-
-    for _ in range(max_new_tokens):
-        x_ctx = np.array([context], dtype=np.uint32)  # (1, C)
-        logit = mlp_net.forward(x_ctx).to_numpy()[0].astype(np.float64)
-
-        logit = logit / temperature
-
-        if top_k is not None and top_k < V:
-            top_indices = np.argpartition(logit, -top_k)[-top_k:]
-            filtered = np.full_like(logit, -np.inf)
-            filtered[top_indices] = logit[top_indices]
-            logit = filtered
-
-        logit -= np.max(logit)
-        p = np.exp(logit)
-        p /= p.sum()
-
-        next_id = int(rng.choice(V, p=p))
-        if next_id == stoi['\n']:
-            break
-        generated_ids.append(next_id)
-        context = context[1:] + [next_id]
-
-        if len(generated_ids) >= 2 and decode(generated_ids[-2:]) == "\n\n":
-            break
-
-    return decode(generated_ids).strip()
-
-
-print("\nChat is ready! Press 'q' to quit")
-while True:
-    user_input = input("You: ").strip()
-    if user_input.lower() in {"q", "quit", "exit"}:
-        break
-    if not user_input:
-        continue
-    reply = generate_chat(user_input, max_new_tokens=300, temperature=0.5, top_k=5)
-    print(f"Bot: {reply}")
+user_input = "All:\nWe know't, we know't."
+reply = generate(user_input, max_new_tokens=300, temperature=0.5, top_k=5)
+print(f"Bot: {reply}")
