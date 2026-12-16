@@ -1,8 +1,8 @@
 #ifndef NEURC_NETWORK_H
 #define NEURC_NETWORK_H
 
-#include <stddef.h>
 #include "layer.h"
+#include "attention.h"
 #include "optimizer.h"
 
 typedef struct {
@@ -10,12 +10,26 @@ typedef struct {
     uint32_t output;
 } Shape;
 
+
+typedef enum {
+    LAYER_DENSE,
+    LAYER_ATTENTION
+} LayerType;
+
+typedef struct {
+    LayerType type;
+    union {
+        Layer *dense;
+        AttentionLayer *attention;
+    };
+} LayerNode;
+
 typedef struct {
     uint32_t length;
     uint32_t batch_size;
     uint32_t epoch_size;
     m_float loss;
-    Layer **layers;
+    LayerNode **layers;
     Optimizer *optimizer;
     bool needs_input_grad;
     

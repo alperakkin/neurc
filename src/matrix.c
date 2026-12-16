@@ -370,3 +370,18 @@ void mat_one_hot(const Matrix *labels, Matrix *dest, uint32_t num_classes)
         set_element(1.0, dest, i, c);
     }
 }
+
+void mat_mask_causal(Matrix *S)
+{
+    assert_matrix_is_allocated(S);
+    if (S->row_size != S->col_size) panic("Mask matrix must be square shaped", NEURC_INCORRECT_SHAPE);
+    for(uint32_t row=0; row< S->row_size; row++)
+    {
+        uint32_t base  = row * S->col_size;
+        
+        for (uint32_t col=row+1; col< S->col_size; col++)
+        {
+            S->data[base+col] = -1e9f;
+        }
+    }
+}

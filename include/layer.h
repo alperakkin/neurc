@@ -34,6 +34,8 @@ typedef struct {
     m_float (*derivative_function)(m_float);
 } Layer;
 
+
+
 Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations activation_func);
 void layer_resize_batch(Layer *layer, uint32_t new_batch_size);
 void assign_activation(Layer *layer);
