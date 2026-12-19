@@ -1,0 +1,111 @@
+import numpy as np
+from neurc.network import Net, Activations, Optimizer, Optimizers, LayerType, Shape, HyperParameters
+from neurc.loss import Loss
+from neurc.embedding import Embedding
+from neurc.utils import get_rng, set_num_threads
+
+
+with open("examples/SLM/embedding/input.txt", "r") as f:
+    text = f.read()
+
+vocab = sorted(set(text))
+stoi = {ch: i for i, ch in enumerate(vocab)}
+itos = {i: ch for i, ch in enumerate(vocab)}
+
+
+def encode(s):
+    return np.array([stoi[c] for c in s], dtype=np.uint32)
+
+
+def decode(ids):
+    return "".join([itos[i] for i in ids])
+
+
+ids = encode(text)
+
+V = len(vocab)
+H = 256
+STEPS = 5000
+
+hp = HyperParameters(
+    batch_size=64,
+    vocab_size=V,
+    context_len=16,
+    embed_dim=16,
+    max_new_tokens=120,
+    temperature=0.5,
+    top_k=5,
+    rep_penalty=1.2,
+    number_of_threads=1,
+    seed=0
+)
+
+
+n = int(len(ids) * 0.9)
+train_ids = ids[:n]
+test_ids = ids[n:]
+
+embedding = Embedding(hp.vocab_size, hp.embed_dim)
+
+layers = [
+    {'type': LayerType.ATTENTION, 'shape': Shape(
+        embed_dim=hp.embed_dim, seq_len=hp.context_len), 'activation': Activations.LINEAR},
+    {'type': LayerType.DENSE, 'shape': Shape(inputs=hp.embed_dim, outputs=H), 'activation': Activations.TANH},
+    {'type': LayerType.DENSE, 'shape': Shape(inputs=H, outputs=hp.vocab_size), 'activation': Activations.LINEAR},
+]
+
+attn_net = Net(layers=layers, embedding=embedding, hyper_parameters=hp)
+attn_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.005)
+
+offsets = np.arange(hp.context_len)
+starts = np.arange(len(train_ids) - hp.context_len - 1)
+X_slm = train_ids[starts[:, None] + offsets]
+Y_slm = train_ids[starts[:, None] + offsets + 1]
+
+attn_net.train(X_slm, Y_slm, steps=STEPS, loss_fn=Loss.softmax_cross_entropy, log_every=1)
+
+
+def generate(prompt: str, max_new_tokens: int = hp.max_new_tokens, temperature: float = hp.temperature, top_k: int = hp.top_k, rep_penalty: float = hp.rep_penalty) -> str:
+    rng = get_rng()
+    prompt_ids = [stoi[ch] for ch in prompt if ch in stoi]
+    pad_id = stoi.get('\n', 0)
+
+    if len(prompt_ids) < hp.context_len:
+        context = [pad_id] * (hp.context_len - len(prompt_ids)) + prompt_ids
+    else:
+        context = prompt_ids[-hp.context_len:]
+
+    out = list(prompt_ids)
+
+    for _ in range(max_new_tokens):
+        x_ctx = np.array([context], dtype=np.uint32)
+        logit = attn_net.forward(x_ctx).to_numpy()[-1].astype(np.float64)
+
+        for prev_id in set(out[-50:]):
+            if logit[prev_id] > 0:
+                logit[prev_id] /= rep_penalty
+            else:
+                logit[prev_id] *= rep_penalty
+
+        logit = logit / temperature
+
+        if top_k is not None and top_k < hp.vocab_size:
+            top_indices = np.argpartition(logit, -top_k)[-top_k:]
+            filtered = np.full_like(logit, -np.inf)
+            filtered[top_indices] = logit[top_indices]
+            logit = filtered
+
+        logit -= np.max(logit)
+        p = np.exp(logit)
+        p /= p.sum()
+
+        next_id = int(rng.choice(hp.vocab_size, p=p))
+        out.append(next_id)
+        context = context[1:] + [next_id]
+
+    return decode(out)
+
+
+user_input = "All:\nWe know't, we know't."
+reply = generate(user_input)
+print(f"Bot: {reply}")

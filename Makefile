@@ -50,7 +50,7 @@ $(BUILD_DIR):
 run: $(BIN)
 	./$(BIN)
 
-# Debug hedefleri
+
 debug: CFLAGS  = $(DEBUG_FLAGS)
 debug: LDFLAGS = -fsanitize=address
 debug: clean all

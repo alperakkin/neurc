@@ -4,6 +4,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include "dashboard.h"
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -74,6 +75,14 @@ static const char *get_optimizer_name(OptimizerType type) {
         case OPT_MOMENTUM: return "MOMENTUM";
         case OPT_ADAM:     return "ADAM";
         default:           return "UNKNOWN";
+    }
+}
+
+static const char *get_layer_type_name(LayerType type) {
+    switch (type) {
+        case LAYER_DENSE:     return "DENSE";
+        case LAYER_ATTENTION: return "ATTENTION";
+        default:              return "UNKNOWN";
     }
 }
 
@@ -189,7 +198,6 @@ static void print_loss_chart(int inner_width) {
            (double)max_l, (double)min_l, (double)loss_history[loss_count - 1]);
     print_padded_end(inner_width, title_cols);
 
-    
     const int y_axis_cols = 11;
     const int right_margin = 2;
     int plot_width = inner_width - y_axis_cols - right_margin;
@@ -232,19 +240,19 @@ static void print_loss_chart(int inner_width) {
     }
 }
 
-void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, int show_matrices)
+void print_layer(const LayerNode *node, const Optimizer *opt, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, uint32_t show_matrices)
 {
-    if (!layer) {
-        printf(ANSI_RED "[Error: NULL Layer]\n" ANSI_RESET);
+
+    if (!node) {
+        printf(ANSI_RED "[Error: NULL LayerNode]\n" ANSI_RESET);
         return;
     }
 
-   if (epoch == 0) {
-    loss_count = 0;
-    printf(ANSI_CLEAR_SCREEN ANSI_HIDE_CURSOR);
-    fflush(stdout);
+    if (epoch == 0) {
+        loss_count = 0;
+        printf(ANSI_CLEAR_SCREEN ANSI_HIDE_CURSOR);
+        fflush(stdout);
     }
- 
 
     record_loss(loss);
 
@@ -258,66 +266,90 @@ void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint3
 
     printf(ANSI_CURSOR_HOME);
 
-    uint32_t total_params = (layer->input_count * layer->output_count) + layer->output_count;
+    const char *layer_type_name = get_layer_type_name(node->type);
+    uint32_t total_params = 0;
+    uint32_t shape_a = 0;
+    uint32_t shape_b = 0;
 
-    
+    if (node->type == LAYER_DENSE && node->dense) {
+        shape_a = node->dense->input_count;
+        shape_b = node->dense->output_count;
+        total_params = (shape_a * shape_b) + shape_b;
+    } else if (node->type == LAYER_ATTENTION && node->attention) {
+        shape_a = node->attention->embed_dim;
+        shape_b = node->attention->seq_len;
+        total_params = 3 * (shape_a * shape_a);
+    }
+
     printf(ANSI_CYAN ANSI_BOLD "╭");
     print_repeat("─", inner_width);
     printf("╮\n" ANSI_RESET);
 
-    
     char header_measure[256];
     int header_cols = snprintf(header_measure, sizeof(header_measure),
-                               " EPOCH: %-6u | LOSS: %-12.6f | Shape: (%4u -> %-4u) | Params: %-9u",
-                               epoch, (double)loss, layer->input_count, layer->output_count, total_params);
+                               " TYPE: %-9s | EPOCH: %-6u | LOSS: %-12.6f | Shape: (%4u x %-4u) | Params: %-9u",
+                               layer_type_name, epoch, (double)loss, shape_a, shape_b, total_params);
 
-    printf(ANSI_CYAN ANSI_BOLD "│" ANSI_RESET " EPOCH: %-6u │ LOSS: ", epoch);
+    printf(ANSI_CYAN ANSI_BOLD "│" ANSI_RESET " TYPE: " ANSI_MAGENTA ANSI_BOLD "%-9s" ANSI_RESET " │ EPOCH: %-6u │ LOSS: ",
+           layer_type_name, epoch);
     if (isnan(loss) || isinf(loss)) {
         printf(ANSI_RED "%-12.6f" ANSI_RESET, (double)loss);
     } else {
         printf(ANSI_YELLOW "%-12.6f" ANSI_RESET, (double)loss);
     }
-    printf(" │ Shape: (%4u -> %-4u) │ Params: %-9u",
-           layer->input_count, layer->output_count, total_params);
+    printf(" │ Shape: (%4u x %-4u) │ Params: %-9u",
+           shape_a, shape_b, total_params);
     print_padded_end(inner_width, header_cols);
 
-    
     printf(ANSI_CYAN "├");
     print_repeat("─", inner_width);
     printf("┤\n" ANSI_RESET);
 
-    
     print_progress_bar(epoch, total_epochs, inner_width);
 
-    
     printf(ANSI_CYAN "├");
     print_repeat("─", inner_width);
     printf("┤\n" ANSI_RESET);
 
-    
-    const char *act_name = "Undefined";
-    const char *act_color = ANSI_RED;
-    switch (layer->activation_type) {
-        case SIGMOID: act_name = "SIGMOID"; act_color = ANSI_GREEN; break;
-        case RELU:    act_name = "RELU";    act_color = ANSI_GREEN; break;
-        case TANH:    act_name = "TANH";    act_color = ANSI_GREEN; break;
-        case SOFTMAX: act_name = "SOFTMAX"; act_color = ANSI_GREEN; break;
-        default: break;
+    if (node->type == LAYER_DENSE && node->dense) {
+        const DenseLayer *layer = node->dense;
+        const char *act_name = "Undefined";
+        const char *act_color = ANSI_RED;
+        switch (layer->activation_type) {
+            case SIGMOID: act_name = "SIGMOID"; act_color = ANSI_GREEN; break;
+            case RELU:    act_name = "RELU";    act_color = ANSI_GREEN; break;
+            case TANH:    act_name = "TANH";    act_color = ANSI_GREEN; break;
+            case SOFTMAX: act_name = "SOFTMAX"; act_color = ANSI_GREEN; break;
+            default: break;
+        }
+
+        char info_measure[256];
+        int info_cols = snprintf(info_measure, sizeof(info_measure),
+                                 "  Activation : %-8s | Batch: %-5u | Threads: %-3d | Time: %.2fs",
+                                 act_name, layer->batch_size, num_threads, elapsed_time);
+
+        printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_BOLD "Activation : " ANSI_RESET "%s%-8s" ANSI_RESET
+               " │ " ANSI_BOLD "Batch: " ANSI_RESET ANSI_YELLOW "%-5u" ANSI_RESET
+               " │ " ANSI_BOLD "Threads: " ANSI_RESET ANSI_MAGENTA "%-3d" ANSI_RESET
+               " │ " ANSI_BOLD "Time: " ANSI_RESET ANSI_CYAN "%.2fs" ANSI_RESET,
+               act_color, act_name, layer->batch_size, num_threads, elapsed_time);
+        print_padded_end(inner_width, info_cols);
+    } else if (node->type == LAYER_ATTENTION && node->attention) {
+        const AttentionLayer *layer = node->attention;
+        char info_measure[256];
+        int info_cols = snprintf(info_measure, sizeof(info_measure),
+                                 "  LayerType  : %-9s | Embed: %-4u | SeqLen: %-4u | Threads: %-3d | Time: %.2fs",
+                                 layer_type_name, layer->embed_dim, layer->seq_len, num_threads, elapsed_time);
+
+        printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_BOLD "LayerType  : " ANSI_RESET ANSI_GREEN "%-9s" ANSI_RESET
+               " │ " ANSI_BOLD "Embed: " ANSI_RESET ANSI_YELLOW "%-4u" ANSI_RESET
+               " │ " ANSI_BOLD "SeqLen: " ANSI_RESET ANSI_YELLOW "%-4u" ANSI_RESET
+               " │ " ANSI_BOLD "Threads: " ANSI_RESET ANSI_MAGENTA "%-3d" ANSI_RESET
+               " │ " ANSI_BOLD "Time: " ANSI_RESET ANSI_CYAN "%.2fs" ANSI_RESET,
+               layer_type_name, layer->embed_dim, layer->seq_len, num_threads, elapsed_time);
+        print_padded_end(inner_width, info_cols);
     }
 
-    char info_measure[256];
-    int info_cols = snprintf(info_measure, sizeof(info_measure),
-                             "  Activation : %-8s | Batch: %-5u | Threads: %-3d | Time: %.2fs",
-                             act_name, layer->batch_size, num_threads, elapsed_time);
-
-    printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_BOLD "Activation : " ANSI_RESET "%s%-8s" ANSI_RESET
-           " │ " ANSI_BOLD "Batch: " ANSI_RESET ANSI_YELLOW "%-5u" ANSI_RESET
-           " │ " ANSI_BOLD "Threads: " ANSI_RESET ANSI_MAGENTA "%-3d" ANSI_RESET
-           " │ " ANSI_BOLD "Time: " ANSI_RESET ANSI_CYAN "%.2fs" ANSI_RESET,
-           act_color, act_name, layer->batch_size, num_threads, elapsed_time);
-    print_padded_end(inner_width, info_cols);
-
-    
     char opt_measure[256];
     int opt_cols = 0;
     if (opt) {
@@ -337,61 +369,79 @@ void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint3
     }
     print_padded_end(inner_width, opt_cols);
 
-    
     printf(ANSI_CYAN "├");
     print_repeat("─", inner_width);
     printf("┤\n" ANSI_RESET);
 
-    if (!show_matrices) {
-        print_matrix_summary("Weights",         layer->weights,         ANSI_MAGENTA, inner_width);
-        print_matrix_summary("Bias",            layer->bias,            ANSI_MAGENTA, inner_width);
-        print_matrix_summary("Pre-Activation",  layer->pre_activation,  ANSI_CYAN,    inner_width);
-        print_matrix_summary("Post-Activation", layer->post_activation, ANSI_CYAN,    inner_width);
-        print_matrix_summary("Delta (Grad)",    layer->delta,           ANSI_YELLOW,  inner_width);
-        print_matrix_summary("Grad dW",         layer->dW,              ANSI_DIM,     inner_width);
-        print_matrix_summary("Grad dB",         layer->dB,              ANSI_DIM,     inner_width);
-        print_matrix_summary("Grad dX",         layer->dX,              ANSI_DIM,     inner_width);
+    if (node->type == LAYER_DENSE && node->dense) {
+        const DenseLayer *layer = node->dense;
+        if (!show_matrices) {
+            print_matrix_summary("Weights",         layer->weights,         ANSI_MAGENTA, inner_width);
+            print_matrix_summary("Bias",            layer->bias,            ANSI_MAGENTA, inner_width);
+            print_matrix_summary("Pre-Activation",  layer->pre_activation,  ANSI_CYAN,    inner_width);
+            print_matrix_summary("Post-Activation", layer->post_activation, ANSI_CYAN,    inner_width);
+            print_matrix_summary("Delta (Grad)",    layer->delta,           ANSI_YELLOW,  inner_width);
+            print_matrix_summary("Grad dW",         layer->dW,              ANSI_DIM,     inner_width);
+            print_matrix_summary("Grad dB",         layer->dB,              ANSI_DIM,     inner_width);
+            print_matrix_summary("Grad dX",         layer->dX,              ANSI_DIM,     inner_width);
 
-        
-        printf(ANSI_CYAN "├");
-        print_repeat("─", inner_width);
-        printf("┤\n" ANSI_RESET);
+            printf(ANSI_CYAN "├");
+            print_repeat("─", inner_width);
+            printf("┤\n" ANSI_RESET);
 
-        
-        print_loss_chart(inner_width);
+            print_loss_chart(inner_width);
 
-        
-        printf(ANSI_CYAN ANSI_BOLD "╰");
-        print_repeat("─", inner_width);
-        printf("╯\n" ANSI_RESET);
-    } else {
-        printf(ANSI_CYAN ANSI_BOLD "╰");
-        print_repeat("─", inner_width);
-        printf("╯\n" ANSI_RESET);
+            printf(ANSI_CYAN ANSI_BOLD "╰");
+            print_repeat("─", inner_width);
+            printf("╯\n" ANSI_RESET);
+        } else {
+            printf(ANSI_CYAN ANSI_BOLD "╰");
+            print_repeat("─", inner_width);
+            printf("╯\n" ANSI_RESET);
 
-        printf(ANSI_MAGENTA ANSI_BOLD "\n▸ Weights:\n" ANSI_RESET);
-        mat_print_limit(layer->weights, MAT_PRINT_ALL);
+            printf(ANSI_MAGENTA ANSI_BOLD "\n▸ Weights:\n" ANSI_RESET);
+            mat_print_limit(layer->weights, MAT_PRINT_ALL);
 
-        printf(ANSI_MAGENTA ANSI_BOLD "\n▸ Bias:\n" ANSI_RESET);
-        mat_print_limit(layer->bias, MAT_PRINT_ALL);
+            printf(ANSI_MAGENTA ANSI_BOLD "\n▸ Bias:\n" ANSI_RESET);
+            mat_print_limit(layer->bias, MAT_PRINT_ALL);
 
-        printf(ANSI_CYAN ANSI_BOLD "\n▸ Pre-Activation:\n" ANSI_RESET);
-        mat_print_limit(layer->pre_activation, MAT_PRINT_ALL);
+            printf(ANSI_CYAN ANSI_BOLD "\n▸ Pre-Activation:\n" ANSI_RESET);
+            mat_print_limit(layer->pre_activation, MAT_PRINT_ALL);
 
-        printf(ANSI_CYAN ANSI_BOLD "\n▸ Post-Activation:\n" ANSI_RESET);
-        mat_print_limit(layer->post_activation, MAT_PRINT_ALL);
+            printf(ANSI_CYAN ANSI_BOLD "\n▸ Post-Activation:\n" ANSI_RESET);
+            mat_print_limit(layer->post_activation, MAT_PRINT_ALL);
 
-        printf(ANSI_YELLOW ANSI_BOLD "\n▸ Delta:\n" ANSI_RESET);
-        mat_print_limit(layer->delta, MAT_PRINT_ALL);
+            printf(ANSI_YELLOW ANSI_BOLD "\n▸ Delta:\n" ANSI_RESET);
+            mat_print_limit(layer->delta, MAT_PRINT_ALL);
 
-        printf(ANSI_DIM ANSI_BOLD "\n▸ dW:\n" ANSI_RESET);
-        mat_print_limit(layer->dW, MAT_PRINT_ALL);
+            printf(ANSI_DIM ANSI_BOLD "\n▸ dW:\n" ANSI_RESET);
+            mat_print_limit(layer->dW, MAT_PRINT_ALL);
 
-        printf(ANSI_DIM ANSI_BOLD "\n▸ dB:\n" ANSI_RESET);
-        mat_print_limit(layer->dB, MAT_PRINT_ALL);
+            printf(ANSI_DIM ANSI_BOLD "\n▸ dB:\n" ANSI_RESET);
+            mat_print_limit(layer->dB, MAT_PRINT_ALL);
 
-        printf(ANSI_DIM ANSI_BOLD "\n▸ dX:\n" ANSI_RESET);
-        mat_print_limit(layer->dX, MAT_PRINT_ALL);
+            printf(ANSI_DIM ANSI_BOLD "\n▸ dX:\n" ANSI_RESET);
+            mat_print_limit(layer->dX, MAT_PRINT_ALL);
+        }
+    } else if (node->type == LAYER_ATTENTION && node->attention) {
+        if (!show_matrices) {
+            printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_DIM "Attention Layer metrics" ANSI_RESET);
+            print_padded_end(inner_width, 25);
+
+            printf(ANSI_CYAN "├");
+            print_repeat("─", inner_width);
+            printf("┤\n" ANSI_RESET);
+
+            print_loss_chart(inner_width);
+
+            printf(ANSI_CYAN ANSI_BOLD "╰");
+            print_repeat("─", inner_width);
+            printf("╯\n" ANSI_RESET);
+        } else {
+            printf(ANSI_CYAN ANSI_BOLD "╰");
+            print_repeat("─", inner_width);
+            printf("╯\n" ANSI_RESET);
+        }
     }
 
     fflush(stdout);

@@ -2,41 +2,84 @@ from . import _neurc
 from .matrix import Matrix
 from .optimizers import Optimizers, Optimizer, Activations
 from .embedding import Embedding
+from .loss import Loss
+from .utils import get_rng, set_num_threads, seed
 from enum import IntEnum
 import numpy as np
+from dataclasses import dataclass
+import time
+
+
+class LayerType(IntEnum):
+    DENSE = 0
+    ATTENTION = 1
+
+
+@dataclass
+class HyperParameters:
+    batch_size: int = 64
+    vocab_size: int | None = None
+    context_len: int | None = None
+    embed_dim: int | None = None
+    max_new_tokens: int = 200
+    temperature: float = 0.55
+    top_k: int | None = 8
+    rep_penalty: float = 1.2
+    number_of_threads: int = 1
+    seed: int = 0
+
+
+@dataclass
+class Shape:
+    inputs: int = 0
+    outputs: int = 0
+    embed_dim: int = 0
+    seq_len: int = 0
 
 
 class Net:
-    def __init__(self, layers: list | None = None, embedding: Embedding | None = None) -> None:
+    def __init__(self, layers: list | None = None, embedding: Embedding | None = None, hyper_parameters: HyperParameters | None = None) -> None:
         self._ptr = _neurc.create_network()
         self._layers = []
         self._batch_size = 0
         self._optimizer = None
-        self.__init__layers(layers)
         self.embedding = embedding
+        self.hyper_parameters = hyper_parameters or HyperParameters()
+        set_num_threads(self.hyper_parameters.number_of_threads)
+        seed(self.hyper_parameters.seed)
+        self.__init__layers(layers)
         if embedding is not None:
             self.needs_input_grad = True
+
+        if self.embedding is not None and self.hyper_parameters.context_len is not None:
+            self.batch_size = self.hyper_parameters.batch_size * self.hyper_parameters.context_len
+        else:
+            self.batch_size = self.hyper_parameters.batch_size
 
     def __init__layers(self, layers: list | None) -> None:
         if isinstance(layers, list):
             for layer in layers:
-                # {'shape': (2,3), 'activation': Activations.RELU}
                 shape = layer.get('shape')
                 activation = layer.get('activation')
+                layer_type = layer.get('type', LayerType.DENSE)
                 if not shape:
                     raise ValueError('Shape must be given')
                 if activation is None:
                     raise ValueError('Activation must be given')
-                self.add_layer(shape, activation)
+                self.add_layer(shape, activation, layer_type)
 
-    def add_layer(self, shape: tuple, activation: Activations) -> None:
-        c_shape = _neurc.CShape(input=shape[0], output=shape[1])
-        _neurc.add_layer(self._ptr, c_shape, activation)
-        self._layers.append({'shape': shape, 'activation': activation})
+    def add_layer(self, shape: Shape, activation: Activations, layer_type: LayerType) -> None:
+        c_shape = _neurc.CShape(input=shape.inputs, output=shape.outputs,
+                                embed_dim=shape.embed_dim, seq_len=shape.seq_len)
+        _neurc.add_layer(self._ptr, c_shape, activation, layer_type)
+        self._layers.append({'shape': shape, 'activation': activation, 'type': layer_type})
 
     @property
     def input_grad(self) -> Matrix:
-        return Matrix._from_ptr(self._ptr.contents.layers[0].contents.dX, owns=False)
+        node = self._ptr.contents.layers[0].contents
+        if node.type == LayerType.DENSE:
+            return Matrix._from_ptr(node.dense.contents.dX, owns=False)
+        return Matrix._from_ptr(node.attention.contents.dX, owns=False)
 
     @property
     def batch_size(self) -> int:
@@ -85,7 +128,7 @@ class Net:
         for i in range(c_net.length):
             layer = c_net.layers[i].contents
             net._layers.append(
-                {'shape': (layer.input_count, layer.output_count), 'activation': Activations(layer.activation_type)})
+                {'shape': (layer.input_count, layer.output_count), 'activation': Activations(layer.activation_type), 'layer_type': LayerType(layer.layer_type)})
         return net
 
     def save_model(self, path: str) -> None:
@@ -94,6 +137,7 @@ class Net:
     def forward(self, inp: Matrix) -> Matrix:
         if self.embedding:
             inp = self.embedding.forward(inp)
+
         _neurc.network_forward(self._ptr, inp._ptr)
         return Matrix._from_ptr(_neurc.network_output(self._ptr), owns=False)
 
@@ -107,11 +151,61 @@ class Net:
         if self.embedding is not None:
             self.embedding.step(self._ptr.contents.optimizer, self._batch_size)
 
-    def train(self, train_x: Matrix = None, train_y: Matrix = None, epoch_size: int = 10) -> None:
-        _neurc.train(self._ptr, train_x._ptr, train_y._ptr, epoch_size)
+    def train(
+        self,
+        train_x,
+        train_y,
+        steps: int,
+        loss_fn=Loss.softmax_cross_entropy,
+        log_every: int = 1,
+    ) -> None:
+        rng = get_rng()
+        if isinstance(train_x, Matrix):
+            train_x = train_x.to_numpy()
+        if isinstance(train_y, Matrix):
+            train_y = train_y.to_numpy()
+        n_samples = len(train_x)
+
+        if self.embedding is not None:
+            seq_len = train_x.shape[1]
+            rows_per_batch = self.batch_size // seq_len
+        else:
+            rows_per_batch = self.batch_size
+
+        grad = None
+        start_time = time.perf_counter()
+        if log_every:
+            _neurc.training_ui_init()
+
+        try:
+            for i in range(steps):
+                idx = rng.integers(0, n_samples, size=rows_per_batch)
+                x_batch = train_x[idx]
+                y_batch = train_y[idx]
+                x_in = x_batch if self.embedding is not None else Matrix(x_batch.shape, x_batch)
+                logit = self.forward(x_in)
+
+                if grad is None:
+                    grad = Matrix(logit.shape)
+                loss = loss_fn(logit, grad, y_batch.reshape(-1))
+                self.backward(grad)
+                self.step()
+
+                if log_every and i % log_every == 0:
+
+                    elapsed_time = time.perf_counter() - start_time
+                    last_idx = self._ptr.contents.length - 1
+                    layer_node = self._ptr.contents.layers[last_idx]
+                    opt_ptr = self._ptr.contents.optimizer
+                    _neurc.print_layer(layer_node, opt_ptr, i, steps, loss, elapsed_time, 0)
+        except KeyboardInterrupt:
+            print(f"\nTraining stopped at step {i}.")
+        finally:
+            if log_every:
+                _neurc.training_ui_finish()
 
     def evaluate(self, test_x: Matrix, test_y: Matrix, metric: str = None, threshold: float = 0.5) -> dict:
-        is_multi_column = self._layers[-1]['shape'][1] > 1
+        is_multi_column = self._layers[-1]['shape'].outputs > 1
         activation = self._layers[-1].get('activation')
         loss = _neurc.evaluate_mse(self._ptr, test_x._ptr, test_y._ptr)
         acc = None

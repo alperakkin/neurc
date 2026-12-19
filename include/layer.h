@@ -10,8 +10,6 @@
 #include <stdint.h>
 
 
-
-
 typedef struct {
     uint32_t input_count;
     uint32_t output_count;
@@ -32,19 +30,23 @@ typedef struct {
     Activations activation_type;
     m_float (*activation_function)(m_float);
     m_float (*derivative_function)(m_float);
-} Layer;
+} DenseLayer;
 
 
 
-Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations activation_func);
-void layer_resize_batch(Layer *layer, uint32_t new_batch_size);
-void assign_activation(Layer *layer);
-void assert_created_layer(Layer *layer);
-void destroy_layer(Layer *layer);
 
 
-void forward(Layer *layer, const Matrix *input, bool prediction);
-void backward(Layer *layer, Matrix *gradient, bool skip_input_grad);
+
+
+
+void layer_resize_batch(DenseLayer *layer, uint32_t new_batch_size);
+void assign_activation(DenseLayer *layer);
+DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation_type);
+void destroy_dense_layer(DenseLayer *layer);
+
+
+void forward(DenseLayer *layer, const Matrix *input, bool prediction);
+void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad);
 
 
 

@@ -1,6 +1,6 @@
 from pathlib import Path
 from ctypes import CDLL
-from ctypes import c_float, c_uint32, c_char_p, c_void_p, c_bool, POINTER, Structure, CFUNCTYPE
+from ctypes import c_float, c_uint32, c_char_p, c_void_p, c_bool, POINTER, Structure, CFUNCTYPE, Union, c_double
 
 
 SHARED_LIB = Path(__file__).parent / "libneurc.so"
@@ -19,6 +19,7 @@ UINT32_P = POINTER(c_uint32)
 CHAR_P = c_char_p
 ENUM = UINT32
 BOOL = c_bool
+DOUBLE = c_double
 
 
 def _bind(name, restype, argtypes):
@@ -36,7 +37,7 @@ class CMatrix(Structure):
     ]
 
 
-class CLayer(Structure):
+class CDenseLayer(Structure):
     _fields_ = [
         ("input_count", UINT32),
         ("output_count", UINT32),
@@ -60,6 +61,48 @@ class CLayer(Structure):
     ]
 
 
+class CAttentionLayer(Structure):
+    _fields_ = [
+        ("embed_dim", UINT32),
+        ("batch_size", UINT32),
+        ("seq_len", UINT32),
+        ("scale", M_FLOAT),
+        ("q_proj", POINTER(CDenseLayer)),
+        ("k_proj", POINTER(CDenseLayer)),
+        ("v_proj", POINTER(CDenseLayer)),
+        ("o_proj", POINTER(CDenseLayer)),
+        ("P_all", POINTER(CMatrix)),
+        ("O_all", POINTER(CMatrix)),
+        ("dQ_all", POINTER(CMatrix)),
+        ("dK_all", POINTER(CMatrix)),
+        ("dV_all", POINTER(CMatrix)),
+        ("dX", POINTER(CMatrix)),
+        ("S_b", POINTER(CMatrix)),
+        ("dP_b", POINTER(CMatrix)),
+        ("dS_b", POINTER(CMatrix)),
+        ("K_b_T", POINTER(CMatrix)),
+        ("V_b_T", POINTER(CMatrix)),
+        ("P_b_T", POINTER(CMatrix)),
+        ("dS_b_T", POINTER(CMatrix)),
+    ]
+
+
+class CLayerUnion(Union):
+    _fields_ = [
+        ("dense", POINTER(CDenseLayer)),
+        ("attention", POINTER(CAttentionLayer)),
+    ]
+
+
+class CLayerNode(Structure):
+    _anonymous_ = ("data",)
+    _fields_ = [
+        ("type", ENUM),
+        ("data", CLayerUnion),
+
+    ]
+
+
 class COptimizer(Structure):
     _fields_ = [
         ("type", UINT32),
@@ -77,7 +120,7 @@ class CNetwork(Structure):
         ("batch_size", UINT32),
         ("epoch_size", UINT32),
         ("loss", M_FLOAT),
-        ("layers", POINTER(POINTER(CLayer))),
+        ("layers", POINTER(POINTER(CLayerNode))),
         ("optimizer", POINTER(COptimizer)),
         ("needs_input_grad", BOOL)
     ]
@@ -86,7 +129,9 @@ class CNetwork(Structure):
 class CShape(Structure):
     _fields_ = [
         ("input", UINT32),
-        ("output", UINT32)
+        ("output", UINT32),
+        ("embed_dim", UINT32),
+        ("seq_len", UINT32),
     ]
 
 
@@ -95,6 +140,7 @@ CNETWORK_P = POINTER(CNetwork)
 CMATRIX_P = POINTER(CMatrix)
 CHSAPE_P = POINTER(CShape)
 COPTIMIZER_P = POINTER(COptimizer)
+CLAYERNODE_P = POINTER(CLayerNode)
 
 
 class CDataLoader(Structure):
@@ -150,9 +196,8 @@ destroy_network = _bind("destroy_network", None, (CNETWORK_P,))
 # void set_batch_size(Network *network, uint32_t batch_size);
 set_batch_size = _bind("set_batch_size", None, (CNETWORK_P, UINT32,))
 # void add_layer(Network *network, Shape shape, Activations activation);
-add_layer = _bind("add_layer", None, (CNETWORK_P, CShape, ENUM))
-# void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size);
-train = _bind("train", None, (CNETWORK_P, CMATRIX_P, CMATRIX_P, UINT32))
+add_layer = _bind("add_layer", None, (CNETWORK_P, CShape, ENUM, ENUM))
+
 # Matrix *predict(Network *network, const Matrix *input);
 predict = _bind("predict", CMATRIX_P,
                 (CNETWORK_P, CMATRIX_P))
@@ -202,8 +247,14 @@ softmax_cross_entropy = _bind("softmax_cross_entropy", M_FLOAT, (CMATRIX_P, CMAT
 gradient_loss = _bind("gradient_loss", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
 
 
-# Seed Method
+# UTILS
 seed = _bind("seed", None, (UINT32,))
+set_num_threads = _bind("set_num_threads", None, (UINT32,))
+get_num_threads = _bind("get_num_threads", None, (UINT32,))
+
+
+def get_num_threads() -> int:
+    return _neurc.neurc_get_num_threads()
 
 
 # Embeddings
@@ -218,3 +269,10 @@ embedding_forward = _bind("embedding_forward", CMATRIX_P, (CEMBEDDING_P, UINT32_
 embedding_backward = _bind("embedding_backward", None, (CEMBEDDING_P, CMATRIX_P))
 # void embedding_step(Embedding *embed, const Optimizer *opt, uint32_t batch_size)
 embedding_step = _bind("embedding_step", None, (CEMBEDDING_P, COPTIMIZER_P, UINT32))
+
+
+# print_layer
+# void print_layer(const LayerNode *node, const Optimizer *opt, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, uint32_t show_matrices)
+print_layer = _bind("print_layer", None, (CLAYERNODE_P, COPTIMIZER_P, UINT32, UINT32, M_FLOAT, DOUBLE, UINT32))
+training_ui_init = _bind("training_ui_init", None, None)
+training_ui_finish = _bind("training_ui_finish", None, None)

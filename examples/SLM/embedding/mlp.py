@@ -4,7 +4,7 @@
 
 import numpy as np
 from neurc.matrix import Matrix
-from neurc.network import Net, Activations, Optimizer, Optimizers
+from neurc.network import Net, Activations, Optimizer, Optimizers, LayerType, Shape
 from neurc.loss import Loss
 from neurc.embedding import Embedding
 from neurc.utils import seed
@@ -12,16 +12,6 @@ from neurc.utils import seed
 with open("examples/SLM/embedding/input.txt", "r") as f:
     text = f.read()
 
-
-augmented_blocks = []
-for block in text.strip().split("\n\n"):
-    augmented_blocks.append(block)
-    lines = block.split("\n")
-    if len(lines) == 2 and lines[0].startswith("Soru: "):
-        q_raw = lines[0][6:]
-        # Küçük harfli ve '?' işaretsiz varyasyon ekle
-        q_lower_no_punct = q_raw.lower().rstrip("?.!")
-        augmented_blocks.append(f"Soru: {q_lower_no_punct}\n{lines[1]}")
 
 text = "\n\n".join(augmented_blocks) + "\n\n"
 
@@ -59,12 +49,13 @@ embedding = Embedding(V, D)
 rng = np.random.default_rng(0)
 
 layers_original = [
-    {'shape': (C*D, H), 'activation': Activations.TANH},
-    {'shape': (H, V), 'activation': Activations.LINEAR},
+    {'shape': Shape(inputs=C*D, outputs=H), 'activation': Activations.TANH, 'layer_type': LayerType.DENSE},
+    {'shape': Shape(inputs=H, outputs=V), 'activation': Activations.LINEAR, 'layer_type': LayerType.DENSE},
 ]
 
 
 mlp_net = Net(layers=layers_original, embedding=embedding)
+
 mlp_net.batch_size = B
 mlp_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.005)
 grad = Matrix((B, V))

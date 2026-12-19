@@ -16,7 +16,7 @@ typedef struct {
 } Optimizer;
 
 OptimizerType parse_optimizer(const char* str);
-void optimizer_step(const Optimizer *opt, Layer *layer);
+void optimizer_step(const Optimizer *opt, DenseLayer *layer);
 void update_matrix_adam(Matrix *param, const Matrix *grad, Matrix *m, Matrix *v,
                                const Optimizer *opt, uint32_t batch_size,
                                m_float beta1_corr, m_float beta2_corr) ;

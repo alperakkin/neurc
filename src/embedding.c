@@ -64,8 +64,13 @@ Matrix *embedding_forward(Embedding *embed, const uint32_t *ids, uint32_t batch_
     memcpy(embed->ids, ids, count * sizeof(uint32_t));
     embed->id_count = count;
     uint32_t out_cols = context_len * embed->dim;
-    if(embed->output == NULL || (embed->output->row_size != batch_size || embed->output->col_size != out_cols))
-        embed->output = mat_create(batch_size, out_cols, NULL);
+    
+    if(embed->output == NULL || (embed->output->row_size != count || embed->output->col_size != embed->dim))
+    {
+        if(embed->output) mat_destroy(embed->output);
+
+        embed->output = mat_create(count, embed->dim, NULL);
+    }
     mat_gather_embed(embed->table, embed->output, ids, count);
     
     return embed->output;

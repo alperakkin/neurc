@@ -33,7 +33,7 @@ void update_sgd_and_momentum_matrix(Matrix *mat, Matrix *v,const Matrix *d,const
 }
 
 
-void sgd_and_momentum_optimization(const Optimizer *opt, Layer *layer)
+void sgd_and_momentum_optimization(const Optimizer *opt, DenseLayer *layer)
 {
     m_float scaled_lr = opt->learning_rate / (m_float)layer->batch_size;
 
@@ -73,7 +73,7 @@ void update_matrix_adam(Matrix *param, const Matrix *grad, Matrix *m, Matrix *v,
 
 
 
-void adam_optimization(const Optimizer *opt, Layer *layer) {
+void adam_optimization(const Optimizer *opt, DenseLayer *layer) {
     m_float beta1_corr; 
     m_float beta2_corr; 
 
@@ -85,7 +85,7 @@ void adam_optimization(const Optimizer *opt, Layer *layer) {
                        opt, layer->batch_size, beta1_corr, beta2_corr);
 }
 
-void optimizer_step(const Optimizer *opt, Layer *layer)
+void optimizer_step(const Optimizer *opt, DenseLayer *layer)
 {
     switch (opt->type)
     {

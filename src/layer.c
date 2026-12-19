@@ -8,15 +8,12 @@
 #include <stdbool.h>
 #include <math.h>
 
-
-
-Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations activation_type)
+DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation_type)
 {
-    if (input_count == 0 || output_count == 0) panic("Create Layer", NEURC_INCORRECT_ARGS);
+   
 
-    Layer *layer = calloc(1, sizeof(Layer));
-    if(layer == NULL) panic("Create Layer", NEURC_ALLOC_ERROR);
 
+    DenseLayer *layer = calloc(1, sizeof(DenseLayer));
     layer->input_count = input_count;
     layer->output_count = output_count;
     layer->batch_size = 0;
@@ -33,19 +30,21 @@ Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations act
 
 
     layer->activation_type = activation_type;
-    assert_created_layer(layer);
+   
     m_float a = sqrtf(6.0f / input_count);
     if(activation_type == LINEAR) a *= 0.1f;
 
     random_fill(layer->weights, -a, a);
     assign_activation(layer);
 
-
     return layer;
-
 }
 
-void layer_resize_batch(Layer *layer, uint32_t new_batch_size)
+
+
+
+
+void layer_resize_batch(DenseLayer *layer, uint32_t new_batch_size)
 {
     if (layer == NULL || new_batch_size == 0) panic("Resize Batch", NEURC_INCORRECT_ARGS);
     if (layer->batch_size == new_batch_size) return;
@@ -67,7 +66,7 @@ void layer_resize_batch(Layer *layer, uint32_t new_batch_size)
 
 }
 
-void assign_activation(Layer *layer)
+void assign_activation(DenseLayer *layer)
 {
     switch (layer->activation_type)
     {
@@ -94,19 +93,9 @@ void assign_activation(Layer *layer)
 
 }
 
-void assert_created_layer(Layer *layer)
-{
-    if(layer->weights          == NULL ||
-       layer->bias             == NULL ||
-       layer->dW               == NULL ||
-       layer->dB               == NULL 
-    ) {
-        destroy_layer(layer);
-        panic("Invalid Layer", NEURC_ALLOC_ERROR);
-    }
-}
 
-void destroy_layer(Layer *layer)
+
+void destroy_dense_layer(DenseLayer *layer)
 {
     if(layer == NULL) return;
     if(layer->weights) mat_destroy(layer->weights);
@@ -128,7 +117,7 @@ void destroy_layer(Layer *layer)
 
 
 
-void compute_weights_gradient(const Layer *layer)
+void compute_weights_gradient(const DenseLayer *layer)
 {
     assert_matrix_is_allocated(layer->stored_input);
     assert_matrix_is_allocated(layer->delta);
@@ -157,7 +146,7 @@ void compute_weights_gradient(const Layer *layer)
     }
 }
 
-void compute_input_gradient(const Layer *layer)
+void compute_input_gradient(const DenseLayer *layer)
 {
     assert_matrix_is_allocated(layer->delta);
     assert_matrix_is_allocated(layer->weights);
@@ -181,7 +170,7 @@ void compute_input_gradient(const Layer *layer)
     }
 }
 
-void compute_bias_gradient(const Layer *layer)
+void compute_bias_gradient(const DenseLayer *layer)
 {
     assert_matrix_is_allocated(layer->delta);
     assert_matrix_is_allocated(layer->dB);
@@ -199,7 +188,7 @@ void compute_bias_gradient(const Layer *layer)
     }
 }
 
-void forward(Layer *layer, const Matrix *input, bool prediction)
+void forward(DenseLayer *layer, const Matrix *input, bool prediction)
 {
     if (layer == NULL || input == NULL) panic("Forward Pass", NEURC_ALLOC_ERROR);
     assert_matrix_size(input, input->row_size, layer->input_count);
@@ -223,9 +212,9 @@ void forward(Layer *layer, const Matrix *input, bool prediction)
 }
 
 
-void backward(Layer *layer, Matrix *gradient, bool skip_input_grad)
+void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad)
 {   
-    assert_created_layer(layer);
+    
     assert_matrix_is_allocated(gradient);
     assert_matrix_size(gradient, layer->batch_size, layer->output_count);
    

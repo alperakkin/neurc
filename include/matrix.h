@@ -51,4 +51,5 @@ void mat_gather_rows(const Matrix *src, Matrix *dest, const uint32_t *indices, u
 void mat_one_hot(const Matrix *labels, Matrix *dest, uint32_t num_classes);
 void mat_gather_embed(const Matrix *table, Matrix *dest, const uint32_t *indices, uint32_t count);
 void mat_scatter_add_embed(const Matrix *dOut, Matrix *dTable, const uint32_t *indices, uint32_t count);
+void mat_mask_causal(Matrix *S);
 #endif

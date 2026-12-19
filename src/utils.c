@@ -13,3 +13,26 @@ void seed(uint32_t value)
     } // skipping initialization correlation
 
 }
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+void set_num_threads(int n)
+{
+#ifdef _OPENMP
+    if (n > 0)
+        omp_set_num_threads(n);
+#else
+    (void)n;
+#endif
+}
+
+uint32_t get_num_threads(void)
+{
+#ifdef _OPENMP
+    return omp_get_max_threads();
+#else
+    return 1;
+#endif
+}

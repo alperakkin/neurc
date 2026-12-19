@@ -3,6 +3,7 @@
 
 #include "layer.h"
 #include "optimizer.h"
+#include "network.h"
 
 #define ANSI_CLEAR_SCREEN "\x1b[2J"
 #define ANSI_CURSOR_HOME  "\x1b[H"
@@ -22,6 +23,8 @@
 void training_ui_init(void);
 void training_ui_finish(void);
 void print_activation_type(Activations type);
-void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, int show_matrices);
+void print_layer(const LayerNode *node, const Optimizer *opt, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, uint32_t show_matrices);
 void mat_print_limit(const Matrix *m, uint32_t max_rows);
+void training_ui_init(void);
+void training_ui_finish(void);
 #endif
