@@ -156,7 +156,7 @@ class Net:
         if self._embedding is not None:
             self._embedding.step(self._ptr.contents.optimizer, self._batch_size)
 
-    def _get_cosine_lr(self, step, total_steps, max_lr, min_lr):
+    def _get_cosine_lr(self, step: int, total_steps: int, max_lr: float, min_lr: float) -> float:
         progress = step / max(total_steps, 1)
         return min_lr + 0.5 * (max_lr - min_lr) * (1.0 + math.cos(math.pi * progress))
 
@@ -211,12 +211,12 @@ class Net:
                         i, steps, max_lr=max_lr, min_lr=float(max_lr/10))
                     _neurc.set_learning_rate(self._ptr, new_lr)
 
-                self.step()
-
                 if log_every and i % log_every == 0:
 
                     elapsed_time = time.perf_counter() - start_time
                     _neurc.print_network(self._ptr, i, steps, loss, elapsed_time)
+
+                self.step()
 
         except KeyboardInterrupt:
             print(f"\nTraining stopped at step {i}.")
