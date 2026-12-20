@@ -45,7 +45,7 @@ n = int(len(ids) * 0.9)
 train_ids = ids[:n]
 test_ids = ids[n:]
 
-embedding = Embedding(hp.vocab_size, hp.embed_dim)
+embedding = Embedding(hp.vocab_size, hp.embed_dim, hp.context_len)
 
 layers = [
     {'type': LayerType.ATTENTION, 'shape': Shape(

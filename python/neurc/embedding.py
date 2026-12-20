@@ -7,10 +7,11 @@ import ctypes
 
 
 class Embedding:
-    def __init__(self, vocab_size: int, dim: int) -> None:
+    def __init__(self, vocab_size: int, dim: int, context_len: int) -> None:
         self._vocab_size = vocab_size
         self._dim = dim
-        self._ptr = _neurc.create_embedding(vocab_size, dim)
+        self.context_len = context_len
+        self._ptr = _neurc.create_embedding(vocab_size, dim, context_len)
 
     def forward(self, ids: np.ndarray) -> Matrix:
         ids_c = np.ascontiguousarray(ids, dtype=np.uint32)

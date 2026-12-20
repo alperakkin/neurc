@@ -258,8 +258,8 @@ def get_num_threads() -> int:
 
 
 # Embeddings
-#  Embedding *create_embedding(uint32_t vocab_size, uint32_t dim);
-create_embedding = _bind("create_embedding", CEMBEDDING_P, (UINT32, UINT32))
+#  Embedding *create_embedding(uint32_t vocab_size, uint32_t dim, uint32_t context_len);
+create_embedding = _bind("create_embedding", CEMBEDDING_P, (UINT32, UINT32, UINT32))
 # void destroy_embedding(Embedding *embed);
 destroy_embedding = _bind("destroy_embedding", None, (CEMBEDDING_P,))
 
