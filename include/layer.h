@@ -30,6 +30,11 @@ typedef struct {
     Activations activation_type;
     m_float (*activation_function)(m_float);
     m_float (*derivative_function)(m_float);
+
+    // Tie Embedding
+    bool is_tied;
+    Matrix *tied_weights; // Embedding->table (vocab_size x dim)
+    Matrix *tied_dW;      // Embedding->dTable  (vocab_size x dim)
 } DenseLayer;
 
 
@@ -47,7 +52,7 @@ void destroy_dense_layer(DenseLayer *layer);
 
 void forward(DenseLayer *layer, const Matrix *input, bool prediction);
 void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad);
-
+void tie_dense_weights(DenseLayer *layer, Matrix *embed_table, Matrix *embed_dTable);
 
 
 #endif

@@ -187,7 +187,8 @@ class CShape(Structure):
         ("output", UINT32),
         ("embed_dim", UINT32),
         ("seq_len", UINT32),
-        ("hidden_dim", UINT32)
+        ("hidden_dim", UINT32),
+        ("num_heads", UINT32)
     ]
 
 
@@ -277,6 +278,10 @@ network_backward = _bind("network_backward", None, (CNETWORK_P, CMATRIX_P))
 network_step = _bind("network_step", None, (CNETWORK_P,))
 # Matrix *network_output(Network *network);
 network_output = _bind("network_output", CMATRIX_P, (CNETWORK_P,))
+# void network_tie_weights(Network *network, Embedding *embed)
+network_tie_weights = _bind("network_tie_weights", None, (CNETWORK_P, CEMBEDDING_P))
+# void set_learning_rate(Network *network, m_float lr)
+set_learning_rate = _bind("set_learning_rate", None, (CNETWORK_P, M_FLOAT))
 
 # Data Loader Methods
 # DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)

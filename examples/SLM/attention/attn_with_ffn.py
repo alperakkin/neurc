@@ -24,20 +24,20 @@ def decode(ids):
 ids = encode(text)
 
 V = len(vocab)
-H = 128
-STEPS = 10000
+STEPS = 5000
 
 hp = HyperParameters(
     batch_size=64,
     vocab_size=V,
-    context_len=32,
+    context_len=64,
     embed_dim=64,
     max_new_tokens=350,
-    temperature=0.55,
-    top_k=5,
+    temperature=0.7,
+    top_k=10,
     rep_penalty=1.2,
-    number_of_threads=4,
-    seed=0
+    number_of_threads=3,
+    seed=0,
+    attention_heads=4
 )
 
 
@@ -49,26 +49,28 @@ embedding = Embedding(hp.vocab_size, hp.embed_dim, hp.context_len)
 
 layers = [
     {'type': LayerType.ATTENTION, 'shape': Shape(
-        embed_dim=hp.embed_dim, seq_len=hp.context_len), 'activation': Activations.LINEAR},
+        embed_dim=hp.embed_dim, seq_len=hp.context_len, num_heads=hp.attention_heads), 'activation': Activations.LINEAR},
     {'type': LayerType.FFN, 'shape': Shape(
         embed_dim=hp.embed_dim, hidden_dim=hp.embed_dim * 4, seq_len=hp.context_len), 'activation': Activations.RELU},
     {'type': LayerType.ATTENTION, 'shape': Shape(
-        embed_dim=hp.embed_dim, seq_len=hp.context_len), 'activation': Activations.LINEAR},
+        embed_dim=hp.embed_dim, seq_len=hp.context_len, num_heads=hp.attention_heads), 'activation': Activations.LINEAR},
     {'type': LayerType.FFN, 'shape': Shape(
         embed_dim=hp.embed_dim, hidden_dim=hp.embed_dim * 4, seq_len=hp.context_len), 'activation': Activations.RELU},
-    {'type': LayerType.DENSE, 'shape': Shape(inputs=hp.embed_dim, outputs=H), 'activation': Activations.RELU},
-    {'type': LayerType.DENSE, 'shape': Shape(inputs=H, outputs=hp.vocab_size), 'activation': Activations.LINEAR},
+
+    {'type': LayerType.DENSE, 'shape': Shape(
+        inputs=hp.embed_dim, outputs=hp.vocab_size), 'activation': Activations.LINEAR},
 ]
 
 attn_net = Net(layers=layers, embedding=embedding, hyper_parameters=hp)
-attn_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.001)
+attn_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.003)
 
 offsets = np.arange(hp.context_len)
 starts = np.arange(len(train_ids) - hp.context_len - 1)
 X_slm = train_ids[starts[:, None] + offsets]
 Y_slm = train_ids[starts[:, None] + offsets + 1]
 
-attn_net.train(X_slm, Y_slm, steps=STEPS, loss_fn=Loss.softmax_cross_entropy, log_every=100)
+attn_net.train(X_slm, Y_slm, steps=STEPS, loss_fn=Loss.softmax_cross_entropy,
+               log_every=50, use_decay=True, tie_weights=True)
 
 
 def generate(prompt: str, max_new_tokens: int = hp.max_new_tokens, temperature: float = hp.temperature, top_k: int = hp.top_k, rep_penalty: float = hp.rep_penalty) -> str:

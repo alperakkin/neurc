@@ -5,6 +5,7 @@
 #include "attention.h"
 #include "feedforward.h"
 #include "optimizer.h"
+#include "embedding.h"
 
 typedef struct {
     uint32_t input;
@@ -12,6 +13,7 @@ typedef struct {
     uint32_t embed_dim;
     uint32_t seq_len;
     uint32_t hidden_dim;
+    uint32_t num_heads;
 } Shape;
 
 
@@ -57,5 +59,6 @@ uint32_t argmax_row(const Matrix *m, uint32_t row);
 m_float evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix *y);
 void set_optimizer(Network *network, Optimizer *opt);
 void destroy_layer(LayerNode *layer);
-
+void set_learning_rate(Network *network, m_float lr);
+void network_tie_weights(Network *network, Embedding *embed);
 #endif

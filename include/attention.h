@@ -50,10 +50,24 @@ typedef struct
     Matrix *P_b_T;        // [T, T]
     Matrix *dS_b_T;       // [T, T]
 
+    // Multi Head Attention
+    uint32_t num_heads;
+    uint32_t head_dim;
+    Matrix *Q_h;
+    Matrix *K_h;
+    Matrix *V_h;
+    Matrix *O_h;
+    Matrix *dO_h;
+    Matrix *dQ_h;
+    Matrix *dK_h;
+    Matrix *dV_h;
+    Matrix *K_h_T;
+    Matrix *V_h_T;
+
 } AttentionLayer;
 
 
-AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len);
+AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len, u_int32_t num_heads);
 
 void attention_resize_batch(AttentionLayer *attn, uint32_t new_batch_size);
 

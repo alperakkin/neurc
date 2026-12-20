@@ -119,9 +119,6 @@ void destroy_dense_layer(DenseLayer *layer)
 
 void compute_weights_gradient(const DenseLayer *layer)
 {
-    assert_matrix_is_allocated(layer->stored_input);
-    assert_matrix_is_allocated(layer->delta);
-    assert_matrix_is_allocated(layer->dW);
 
     const uint32_t n_in  = layer->input_count;
     const uint32_t n_out = layer->output_count;
@@ -129,7 +126,25 @@ void compute_weights_gradient(const DenseLayer *layer)
 
     const m_float *X  = layer->stored_input->data;
     const m_float *D  = layer->delta->data;
-    m_float       *dW = layer->dW->data;
+
+    if (layer->is_tied) {
+        // tied_dW: [vocab_size, dim] => dTable[o, in] += sum_b delta[b, o] * X[b, in]
+        #pragma omp parallel for schedule(static)
+        for (uint32_t o = 0; o < n_out; o++) {
+            m_float *de_row = layer->tied_dW->data + (uint32_t)o * n_in;
+            for (uint32_t b = 0; b < batch; b++) {
+                const m_float d = D[(uint32_t)b * n_out + o];
+                const m_float *x_row = X + (uint32_t)b * n_in;
+                for (uint32_t in = 0; in < n_in; in++)
+                    de_row[in] += d * x_row[in];
+            }
+        }
+        return;
+    }
+    assert_matrix_is_allocated(layer->stored_input);
+    assert_matrix_is_allocated(layer->delta);
+    assert_matrix_is_allocated(layer->dW);
+    m_float *dW = layer->dW->data;
 
     #pragma omp parallel for schedule(dynamic, 16)
     for (uint32_t in = 0; in < n_in; in++) {
@@ -148,14 +163,34 @@ void compute_weights_gradient(const DenseLayer *layer)
 
 void compute_input_gradient(const DenseLayer *layer)
 {
+
+
+    const uint32_t n_in = layer->input_count;
+    const uint32_t n_out = layer->output_count;
+
+
+    if (layer->is_tied) {
+        // dX[b, in] = sum_o delta[b, o] * E[o, in]
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < layer->batch_size; b++) {
+            const m_float *d_row = layer->delta->data + (uint32_t)b * n_out;
+            m_float *dx_row = layer->dX->data + (uint32_t)b * n_in;
+            for (uint32_t in = 0; in < n_in; in++) dx_row[in] = 0.0f;
+            for (uint32_t o = 0; o < n_out; o++) {
+                const m_float d = d_row[o];
+                const m_float *e_row = layer->tied_weights->data + (uint32_t)o * n_in;
+                for (uint32_t in = 0; in < n_in; in++)
+                    dx_row[in] += d * e_row[in];
+            }
+        }
+        return;
+    }
+
     assert_matrix_is_allocated(layer->delta);
     assert_matrix_is_allocated(layer->weights);
     assert_matrix_is_allocated(layer->dX);
     assert_matrix_size(layer->weights, layer->input_count, layer->output_count);
     assert_matrix_size(layer->dX, layer->batch_size, layer->input_count);
-
-    const uint32_t n_in = layer->input_count;
-    const uint32_t n_out = layer->output_count;
 
     #pragma omp parallel for schedule(static)
     for (uint32_t b = 0; b < layer->batch_size; b++) {
@@ -186,6 +221,8 @@ void compute_bias_gradient(const DenseLayer *layer)
         
         set_element(sum, layer->dB, 0, col);
     }
+
+    
 }
 
 void forward(DenseLayer *layer, const Matrix *input, bool prediction)
@@ -203,7 +240,28 @@ void forward(DenseLayer *layer, const Matrix *input, bool prediction)
     }
 
     mat_copy(input, layer->stored_input);
-    matmul(layer->stored_input, layer->weights, layer->pre_activation);
+
+    if (layer->is_tied) {
+        // stored_input: [batch, dim], tied_weights: [vocab_size, dim]
+        //output pre_activation: [batch, vocab_size]  =>  X @ E^T
+        const uint32_t batch = layer->batch_size;
+        const uint32_t n_in  = layer->input_count;
+        const uint32_t n_out = layer->output_count;
+        #pragma omp parallel for schedule(static)
+        for (uint32_t b = 0; b < batch; b++) {
+            const m_float *x_row = layer->stored_input->data + (uint32_t)b * n_in;
+            m_float *out_row = layer->pre_activation->data + (uint32_t)b * n_out;
+            for (uint32_t o = 0; o < n_out; o++) {
+                const m_float *e_row = layer->tied_weights->data + (uint32_t)o * n_in;
+                m_float sum = 0.0f;
+                for (uint32_t in = 0; in < n_in; in++)
+                    sum += x_row[in] * e_row[in];
+                out_row[o] = sum;
+            }
+        }
+    } else {
+        matmul(layer->stored_input, layer->weights, layer->pre_activation);
+    }
     add_bias(layer->pre_activation, layer->bias);
     mat_copy(layer->pre_activation, layer->post_activation);
 
@@ -236,3 +294,21 @@ void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad)
  
 }
 
+void tie_dense_weights(DenseLayer *layer, Matrix *embed_table, Matrix *embed_dTable)
+{
+    if (!layer || !embed_table || !embed_dTable) panic("Tie Weights", NEURC_INCORRECT_ARGS);
+    // Dense: input_count = dim, output_count = vocab_size
+    // Embed: row_size = vocab_size, col_size = dim
+    if (embed_table->row_size != layer->output_count || embed_table->col_size != layer->input_count) {
+        panic("Tie Weights shape mismatch", NEURC_INCORRECT_SHAPE);
+    }
+
+    if (layer->weights) { mat_destroy(layer->weights); layer->weights = NULL; }
+    if (layer->dW)      { mat_destroy(layer->dW);      layer->dW = NULL; }
+    if (layer->mW)      { mat_destroy(layer->mW);      layer->mW = NULL; }
+    if (layer->vW)      { mat_destroy(layer->vW);      layer->vW = NULL; }
+
+    layer->is_tied = true;
+    layer->tied_weights = embed_table;
+    layer->tied_dW = embed_dTable;
+}

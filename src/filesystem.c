@@ -136,6 +136,7 @@ void save_model(const char *model_name, Network *network)
             AttentionLayer *attn = node->attention;
             fwrite(&attn->embed_dim, sizeof(uint32_t), 1, fp);
             fwrite(&attn->seq_len, sizeof(uint32_t), 1, fp);
+            fwrite(&attn->num_heads, sizeof(uint32_t),1, fp);
             save_dense_params(fp, attn->q_proj);
             save_dense_params(fp, attn->k_proj);
             save_dense_params(fp, attn->v_proj);
@@ -313,8 +314,13 @@ Network *load_model(const char *model_name)
                 fclose(fp);
                 panic("Failed to read attention seq_len", NEURC_FILE_ERROR);
             }
+            uint32_t num_heads;
+            if (fread(&num_heads, sizeof(num_heads), 1, fp) != 1) {
+                fclose(fp);
+                panic("Failed to read attention num_heads", NEURC_FILE_ERROR);
+            }
 
-            add_layer(network, (Shape){.embed_dim = embed_dim, .seq_len = seq_len}, LINEAR, LAYER_ATTENTION);
+            add_layer(network, (Shape){.embed_dim = embed_dim, .seq_len = seq_len, .num_heads = num_heads}, LINEAR, LAYER_ATTENTION);
             AttentionLayer *attn = network->layers[index]->attention;
             load_dense_params(fp, attn->q_proj);
             load_dense_params(fp, attn->k_proj);

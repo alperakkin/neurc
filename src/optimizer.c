@@ -37,9 +37,10 @@ void sgd_and_momentum_optimization(const Optimizer *opt, DenseLayer *layer)
 {
     m_float scaled_lr = opt->learning_rate / (m_float)layer->batch_size;
 
-    update_sgd_and_momentum_matrix(layer->weights, layer->vW, layer->dW, opt, scaled_lr);
+    if (!layer->is_tied) {
+        update_sgd_and_momentum_matrix(layer->weights, layer->vW, layer->dW, opt, scaled_lr);
+    }
     update_sgd_and_momentum_matrix(layer->bias, layer->vB, layer->dB, opt, scaled_lr);
-
 }
 
 
@@ -79,12 +80,13 @@ void adam_optimization(const Optimizer *opt, DenseLayer *layer) {
 
     adam_corrections(opt, &beta1_corr, &beta2_corr);
 
-    update_matrix_adam(layer->weights, layer->dW, layer->mW, layer->vW,
-                       opt, layer->batch_size, beta1_corr, beta2_corr);
+    if (!layer->is_tied) {
+        update_matrix_adam(layer->weights, layer->dW, layer->mW, layer->vW,
+                           opt, layer->batch_size, beta1_corr, beta2_corr);
+    }
     update_matrix_adam(layer->bias, layer->dB, layer->mB, layer->vB,
                        opt, layer->batch_size, beta1_corr, beta2_corr);
 }
-
 void optimizer_step(const Optimizer *opt, DenseLayer *layer)
 {
     switch (opt->type)

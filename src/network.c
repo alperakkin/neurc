@@ -9,6 +9,7 @@
 #include "errors.h"
 #include "optimizer.h"
 #include "feedforward.h"
+
 #define _POSIX_C_SOURCE 199309L
 #include <time.h>
 
@@ -88,8 +89,10 @@ static void node_backward(LayerNode *node, Matrix *gradient, bool skip_input_gra
 
 static void node_step(LayerNode *node, Optimizer *opt)
 {
-    if (node->type == LAYER_DENSE) {
+   
+  if (node->type == LAYER_DENSE) {   
         optimizer_step(opt, node->dense);
+    
     } else if (node->type == LAYER_ATTENTION) {
         optimizer_step(opt, node->attention->q_proj);
         optimizer_step(opt, node->attention->k_proj);
@@ -165,7 +168,7 @@ void add_layer(Network *network, Shape shape, Activations activation, LayerType 
     }
     else if (layer_type == LAYER_ATTENTION)
     {
-        node->attention = create_attention_layer(shape.embed_dim, shape.seq_len);
+        node->attention = create_attention_layer(shape.embed_dim, shape.seq_len, shape.num_heads);
     }
     else if (layer_type == LAYER_FFN)
     {
@@ -175,6 +178,13 @@ void add_layer(Network *network, Shape shape, Activations activation, LayerType 
 
     network->layers[network->length] = node;
     network->length++;
+}
+
+void set_learning_rate(Network *network, m_float lr)
+{
+    if (!network || !network->optimizer) return;
+    network->optimizer->learning_rate = lr;
+    
 }
 
 void destroy_network(Network *network)
@@ -325,4 +335,12 @@ void set_optimizer(Network *network, Optimizer *opt)
 {
     if (!network->optimizer) network->optimizer = malloc(sizeof(Optimizer));
     *network->optimizer = *opt;
+}
+
+void network_tie_weights(Network *network, Embedding *embed)
+{
+    if (!network || network->length == 0 || !embed) panic("network_tie_weights", NEURC_INCORRECT_ARGS);
+    LayerNode *last = network->layers[network->length - 1];
+    if (last->type != LAYER_DENSE) panic("Last layer must be DENSE for weight tying", NEURC_INCORRECT_ARGS);
+    tie_dense_weights(last->dense, embed->table, embed->dTable);
 }

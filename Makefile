@@ -4,7 +4,7 @@ OMP_NUM_THREADS = 12
 
 
 CC        = gcc
-CFLAGS    = -Wall -Wextra -O3 -march=native -Iinclude -MMD -MP -fPIC
+CFLAGS    = -Wall -Wextra -O3 -march=native -ffast-math -Iinclude -MMD -MP -fPIC
 LDFLAGS   =
 LDLIBS    = -lm
 

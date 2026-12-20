@@ -154,8 +154,10 @@ static void print_layer_summary_row(uint32_t idx, const LayerNode *node, int inn
 
     if (node->type == LAYER_DENSE && node->dense) {
         snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->dense->input_count, node->dense->output_count);
-        matrix_stats_update(node->dense->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(node->dense->dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
+        const Matrix *W = node->dense->is_tied ? node->dense->tied_weights : node->dense->weights;
+        const Matrix *dW = node->dense->is_tied ? node->dense->tied_dW : node->dense->dW;
+        matrix_stats_update(W, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
+        matrix_stats_update(dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
     } else if (node->type == LAYER_ATTENTION && node->attention) {
         snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->attention->embed_dim, node->attention->seq_len);
         matrix_stats_update(node->attention->q_proj->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
@@ -203,13 +205,39 @@ static void print_layer_summary_row(uint32_t idx, const LayerNode *node, int inn
     print_padded_end(inner_width, cols);
 }
 
-static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs, int inner_width) {
-    char suffix[64];
+static void format_duration(char *buf, size_t size, double seconds) {
+    if (seconds < 0.0 || isnan(seconds) || isinf(seconds)) {
+        snprintf(buf, size, "--:--");
+        return;
+    }
+    uint32_t total = (uint32_t)seconds;
+    uint32_t h = total / 3600;
+    uint32_t m = (total % 3600) / 60;
+    uint32_t s = total % 60;
+    if (h > 0) {
+        snprintf(buf, size, "%uh %02um %02us", h, m, s);
+    } else {
+        snprintf(buf, size, "%02um %02us", m, s);
+    }
+}
+
+static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs, double elapsed_time, int inner_width) {
+    char eta_buf[32];
+    if (current_epoch > 0 && current_epoch < total_epochs) {
+        double eta_sec = (elapsed_time / (double)current_epoch) * (double)(total_epochs - current_epoch);
+        format_duration(eta_buf, sizeof(eta_buf), eta_sec);
+    } else if (current_epoch >= total_epochs && total_epochs > 0) {
+        snprintf(eta_buf, sizeof(eta_buf), "00m 00s");
+    } else {
+        snprintf(eta_buf, sizeof(eta_buf), "--:--");
+    }
+
+    char suffix[96];
     m_float progress = (total_epochs > 0) ? (m_float)current_epoch / (m_float)total_epochs : 0.0;
     if (progress > 1.0) progress = 1.0;
 
-    int suffix_cols = snprintf(suffix, sizeof(suffix), "] %5.1f%% (%u/%u)  ",
-                               (double)(progress * 100.0), current_epoch, total_epochs);
+    int suffix_cols = snprintf(suffix, sizeof(suffix), "] %5.1f%% (%u/%u) ETA: %s  ",
+                               (double)(progress * 100.0), current_epoch, total_epochs, eta_buf);
 
     const int prefix_cols = 16;
     int bar_width = inner_width - prefix_cols - suffix_cols;
@@ -225,12 +253,11 @@ static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs, in
             printf(ANSI_DIM "░");
         }
     }
-    printf(ANSI_RESET ANSI_CYAN "] " ANSI_BOLD ANSI_YELLOW "%5.1f%%" ANSI_RESET " (%u/%u)  ",
-           (double)(progress * 100.0), current_epoch, total_epochs);
+    printf(ANSI_RESET ANSI_CYAN "] " ANSI_BOLD ANSI_YELLOW "%5.1f%%" ANSI_RESET " (%u/%u) ETA: " ANSI_CYAN "%s" ANSI_RESET "  ",
+           (double)(progress * 100.0), current_epoch, total_epochs, eta_buf);
 
     print_padded_end(inner_width, prefix_cols + bar_width + suffix_cols);
 }
-
 static void print_loss_chart(int inner_width) {
     const int chart_height = 6;
     const char *blocks[] = {" ", " ", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
@@ -359,7 +386,7 @@ void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs
     print_repeat("─", inner_width);
     printf("┤\n" ANSI_RESET);
 
-    print_progress_bar(epoch, total_epochs, inner_width);
+    print_progress_bar(epoch, total_epochs, elapsed_time, inner_width);
 
     char opt_measure[256];
     int opt_cols = 0;
