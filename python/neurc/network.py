@@ -13,6 +13,7 @@ import time
 class LayerType(IntEnum):
     DENSE = 0
     ATTENTION = 1
+    FFN = 2
 
 
 @dataclass
@@ -35,6 +36,7 @@ class Shape:
     outputs: int = 0
     embed_dim: int = 0
     seq_len: int = 0
+    hidden_dim: int = 0
 
 
 class Net:
@@ -70,7 +72,7 @@ class Net:
 
     def add_layer(self, shape: Shape, activation: Activations, layer_type: LayerType) -> None:
         c_shape = _neurc.CShape(input=shape.inputs, output=shape.outputs,
-                                embed_dim=shape.embed_dim, seq_len=shape.seq_len)
+                                embed_dim=shape.embed_dim, seq_len=shape.seq_len, hidden_dim=shape.hidden_dim)
         _neurc.add_layer(self._ptr, c_shape, activation, layer_type)
         self._layers.append({'shape': shape, 'activation': activation, 'type': layer_type})
 
@@ -194,10 +196,7 @@ class Net:
                 if log_every and i % log_every == 0:
 
                     elapsed_time = time.perf_counter() - start_time
-                    last_idx = self._ptr.contents.length - 1
-                    layer_node = self._ptr.contents.layers[last_idx]
-                    opt_ptr = self._ptr.contents.optimizer
-                    _neurc.print_layer(layer_node, opt_ptr, i, steps, loss, elapsed_time, 0)
+                    _neurc.print_network(self._ptr, i, steps, loss, elapsed_time)
         except KeyboardInterrupt:
             print(f"\nTraining stopped at step {i}.")
         finally:

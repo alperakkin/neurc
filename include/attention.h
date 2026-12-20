@@ -2,6 +2,7 @@
 #define NEURC_ATTENTION_H
 #include <stdint.h>
 #include "layer.h"
+#include "layernorm.h"
 
 
 
@@ -11,6 +12,10 @@ typedef struct
     uint32_t batch_size;
     uint32_t seq_len;
     m_float scale;
+
+    // Layer Normalization
+
+    LayerNorm *layer_norm;
 
     // Projection sub-layers (D -> D, LINEAR)
     DenseLayer *q_proj;

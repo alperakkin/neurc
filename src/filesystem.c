@@ -140,6 +140,13 @@ void save_model(const char *model_name, Network *network)
             save_dense_params(fp, attn->k_proj);
             save_dense_params(fp, attn->v_proj);
             save_dense_params(fp, attn->o_proj);
+        } else if (node->type == LAYER_FFN) {
+            FFNLayer *ffn = node->ffn;
+            fwrite(&ffn->embed_dim, sizeof(uint32_t), 1, fp);
+            fwrite(&ffn->hidden_dim, sizeof(uint32_t), 1, fp);
+            fwrite(&ffn->seq_len, sizeof(uint32_t), 1, fp);
+            save_dense_params(fp, ffn->fc1);
+            save_dense_params(fp, ffn->fc2);
         } else {
             fclose(fp);
             panic("Unknown layer type while saving model", NEURC_FILE_ERROR);
@@ -313,6 +320,29 @@ Network *load_model(const char *model_name)
             load_dense_params(fp, attn->k_proj);
             load_dense_params(fp, attn->v_proj);
             load_dense_params(fp, attn->o_proj);
+        } else if (layer_type == LAYER_FFN) {
+            uint32_t embed_dim;
+            if (fread(&embed_dim, sizeof(embed_dim), 1, fp) != 1) {
+                fclose(fp);
+                panic("Failed to read ffn embed_dim", NEURC_FILE_ERROR);
+            }
+
+            uint32_t hidden_dim;
+            if (fread(&hidden_dim, sizeof(hidden_dim), 1, fp) != 1) {
+                fclose(fp);
+                panic("Failed to read ffn hidden_dim", NEURC_FILE_ERROR);
+            }
+
+            uint32_t seq_len;
+            if (fread(&seq_len, sizeof(seq_len), 1, fp) != 1) {
+                fclose(fp);
+                panic("Failed to read ffn seq_len", NEURC_FILE_ERROR);
+            }
+
+            add_layer(network, (Shape){.embed_dim = embed_dim, .hidden_dim = hidden_dim, .seq_len = seq_len}, LINEAR, LAYER_FFN);
+            FFNLayer *ffn = network->layers[index]->ffn;
+            load_dense_params(fp, ffn->fc1);
+            load_dense_params(fp, ffn->fc2);
         } else {
             fclose(fp);
             panic("Invalid file format [unknown layer type]", NEURC_FILE_ERROR);

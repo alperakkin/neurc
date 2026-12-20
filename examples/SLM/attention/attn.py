@@ -24,19 +24,19 @@ def decode(ids):
 ids = encode(text)
 
 V = len(vocab)
-H = 256
-STEPS = 5000
+H = 128
+STEPS = 10000
 
 hp = HyperParameters(
     batch_size=64,
     vocab_size=V,
-    context_len=16,
-    embed_dim=16,
-    max_new_tokens=120,
-    temperature=0.5,
+    context_len=32,
+    embed_dim=64,
+    max_new_tokens=350,
+    temperature=0.55,
     top_k=5,
     rep_penalty=1.2,
-    number_of_threads=1,
+    number_of_threads=4,
     seed=0
 )
 
@@ -50,12 +50,12 @@ embedding = Embedding(hp.vocab_size, hp.embed_dim, hp.context_len)
 layers = [
     {'type': LayerType.ATTENTION, 'shape': Shape(
         embed_dim=hp.embed_dim, seq_len=hp.context_len), 'activation': Activations.LINEAR},
-    {'type': LayerType.DENSE, 'shape': Shape(inputs=hp.embed_dim, outputs=H), 'activation': Activations.TANH},
+    {'type': LayerType.DENSE, 'shape': Shape(inputs=hp.embed_dim, outputs=H), 'activation': Activations.RELU},
     {'type': LayerType.DENSE, 'shape': Shape(inputs=H, outputs=hp.vocab_size), 'activation': Activations.LINEAR},
 ]
 
 attn_net = Net(layers=layers, embedding=embedding, hyper_parameters=hp)
-attn_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.005)
+attn_net.optimizer = Optimizer(Optimizers.ADAM, lr=0.003)
 
 offsets = np.arange(hp.context_len)
 starts = np.arange(len(train_ids) - hp.context_len - 1)
@@ -108,4 +108,4 @@ def generate(prompt: str, max_new_tokens: int = hp.max_new_tokens, temperature: 
 
 user_input = "All:\nWe know't, we know't."
 reply = generate(user_input)
-print(f"Bot: {reply}")
+print(f"{reply}")

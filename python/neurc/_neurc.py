@@ -37,28 +37,34 @@ class CMatrix(Structure):
     ]
 
 
+CMATRIX_P = POINTER(CMatrix)
+
+
 class CDenseLayer(Structure):
     _fields_ = [
         ("input_count", UINT32),
         ("output_count", UINT32),
         ("batch_size", UINT32),
-        ("weights", POINTER(CMatrix)),
-        ("bias", POINTER(CMatrix)),
-        ("stored_input", POINTER(CMatrix)),
-        ("pre_activation", POINTER(CMatrix)),
-        ("post_activation", POINTER(CMatrix)),
-        ("delta", POINTER(CMatrix)),
-        ("dW", POINTER(CMatrix)),
-        ("dB", POINTER(CMatrix)),
-        ("dX", POINTER(CMatrix)),
-        ("vW", POINTER(CMatrix)),
-        ("vB", POINTER(CMatrix)),
-        ("mW", POINTER(CMatrix)),
-        ("mB", POINTER(CMatrix)),
+        ("weights", CMATRIX_P),
+        ("bias", CMATRIX_P),
+        ("stored_input", CMATRIX_P),
+        ("pre_activation", CMATRIX_P),
+        ("post_activation", CMATRIX_P),
+        ("delta", CMATRIX_P),
+        ("dW", CMATRIX_P),
+        ("dB", CMATRIX_P),
+        ("dX", CMATRIX_P),
+        ("vW", CMATRIX_P),
+        ("vB", CMATRIX_P),
+        ("mW", CMATRIX_P),
+        ("mB", CMATRIX_P),
         ("activation_type", ENUM),
         ("activation_function", CFUNCTYPE(M_FLOAT, M_FLOAT)),
         ("derivative_function", CFUNCTYPE(M_FLOAT, M_FLOAT))
     ]
+
+
+CDENSELAYER_P = POINTER(CDenseLayer)
 
 
 class CAttentionLayer(Structure):
@@ -67,30 +73,70 @@ class CAttentionLayer(Structure):
         ("batch_size", UINT32),
         ("seq_len", UINT32),
         ("scale", M_FLOAT),
-        ("q_proj", POINTER(CDenseLayer)),
-        ("k_proj", POINTER(CDenseLayer)),
-        ("v_proj", POINTER(CDenseLayer)),
-        ("o_proj", POINTER(CDenseLayer)),
-        ("P_all", POINTER(CMatrix)),
-        ("O_all", POINTER(CMatrix)),
-        ("dQ_all", POINTER(CMatrix)),
-        ("dK_all", POINTER(CMatrix)),
-        ("dV_all", POINTER(CMatrix)),
-        ("dX", POINTER(CMatrix)),
-        ("S_b", POINTER(CMatrix)),
-        ("dP_b", POINTER(CMatrix)),
-        ("dS_b", POINTER(CMatrix)),
-        ("K_b_T", POINTER(CMatrix)),
-        ("V_b_T", POINTER(CMatrix)),
-        ("P_b_T", POINTER(CMatrix)),
-        ("dS_b_T", POINTER(CMatrix)),
+        ("q_proj", CDENSELAYER_P),
+        ("k_proj", CDENSELAYER_P),
+        ("v_proj", CDENSELAYER_P),
+        ("o_proj", CDENSELAYER_P),
+        ("P_all", CMATRIX_P),
+        ("O_all", CMATRIX_P),
+        ("dQ_all", CMATRIX_P),
+        ("dK_all", CMATRIX_P),
+        ("dV_all", CMATRIX_P),
+        ("dX", CMATRIX_P),
+        ("S_b", CMATRIX_P),
+        ("dP_b", CMATRIX_P),
+        ("dS_b", CMATRIX_P),
+        ("K_b_T", CMATRIX_P),
+        ("V_b_T", CMATRIX_P),
+        ("P_b_T", CMATRIX_P),
+        ("dS_b_T", CMATRIX_P),
     ]
+
+
+class CLayerNorm(Structure):
+    _fields_ = [
+        ("dim", UINT32),
+        ("epsilon", M_FLOAT),
+        ("gamma", CMATRIX_P),
+        ("beta", CMATRIX_P),
+        ("dGamma", CMATRIX_P),
+        ("dBeta", CMATRIX_P),
+        ("mGamma", CMATRIX_P),
+        ("vGamma", CMATRIX_P),
+        ("mBeta", CMATRIX_P),
+        ("vBeta", CMATRIX_P),
+        ("norm_out", CMATRIX_P),
+        ("inv_std", CMATRIX_P),
+        ("output", CMATRIX_P),
+        ("dX", CMATRIX_P)
+    ]
+
+
+CLAYERNORM_P = POINTER(CLayerNorm)
+
+CATTENTIONLAYER_P = POINTER(CAttentionLayer)
+
+
+class CFFNLayer(Structure):
+    _fields_ = [
+        ("embed_dim", UINT32),
+        ("hidden_dim", UINT32),
+        ("seq_len", UINT32),
+        ("batch_size", UINT32),
+        ("layer_norm", CLAYERNORM_P),
+        ("fc1", CDENSELAYER_P),
+        ("fc2", CDENSELAYER_P)
+    ]
+
+
+CFFNLAYER_P = POINTER(CFFNLayer)
 
 
 class CLayerUnion(Union):
     _fields_ = [
-        ("dense", POINTER(CDenseLayer)),
-        ("attention", POINTER(CAttentionLayer)),
+        ("dense", CDENSELAYER_P),
+        ("attention", CATTENTIONLAYER_P),
+        ("ffn", CFFNLAYER_P)
     ]
 
 
@@ -101,6 +147,9 @@ class CLayerNode(Structure):
         ("data", CLayerUnion),
 
     ]
+
+
+CLAYERNODE_P = POINTER(CLayerNode)
 
 
 class COptimizer(Structure):
@@ -114,16 +163,22 @@ class COptimizer(Structure):
     ]
 
 
+COPTIMIZER_P = POINTER(COptimizer)
+
+
 class CNetwork(Structure):
     _fields_ = [
         ("length", UINT32),
         ("batch_size", UINT32),
         ("epoch_size", UINT32),
         ("loss", M_FLOAT),
-        ("layers", POINTER(POINTER(CLayerNode))),
-        ("optimizer", POINTER(COptimizer)),
+        ("layers", POINTER(CLAYERNODE_P)),
+        ("optimizer", COPTIMIZER_P),
         ("needs_input_grad", BOOL)
     ]
+
+
+CNETWORK_P = POINTER(CNetwork)
 
 
 class CShape(Structure):
@@ -132,15 +187,11 @@ class CShape(Structure):
         ("output", UINT32),
         ("embed_dim", UINT32),
         ("seq_len", UINT32),
+        ("hidden_dim", UINT32)
     ]
 
 
-# pointer definitions
-CNETWORK_P = POINTER(CNetwork)
-CMATRIX_P = POINTER(CMatrix)
 CHSAPE_P = POINTER(CShape)
-COPTIMIZER_P = POINTER(COptimizer)
-CLAYERNODE_P = POINTER(CLayerNode)
 
 
 class CDataLoader(Structure):
@@ -168,7 +219,6 @@ class CEmbedding(Structure):
 
 CEMBEDDING_P = POINTER(CEmbedding)
 
-
 # Matrix Methods
 # mat_create(uint32_t rows, uint32_t cols, const m_float * data)
 mat_create = _bind("mat_create", POINTER(CMatrix),
@@ -185,8 +235,8 @@ mat_multiply_scalar = _bind("mat_multiply_scalar", None, (CMATRIX_P, M_FLOAT,))
 # void mat_gather_embed(const Matrix *table, Matrix *dest, const uint32_t *indices, uint32_t count);
 mat_gather_embed = _bind("mat_gather_embed", None, (CMATRIX_P, CMATRIX_P, UINT32_P, UINT32))
 # void mat_scatter_add_embed(const Matrix *dOut, Matrix *dTable, const uint32_t *indices, uint32_t count);
-mat_scatter_add_embed = _bind("mat_scatter_add_embed", None, (CMATRIX_P, CMATRIX_P, UINT32_P, UINT32))
-
+mat_scatter_add_embed = _bind("mat_scatter_add_embed", None,
+                              (CMATRIX_P, CMATRIX_P, UINT32_P, UINT32))
 
 # Network Methods
 # Network *create_network();
@@ -203,7 +253,7 @@ predict = _bind("predict", CMATRIX_P,
                 (CNETWORK_P, CMATRIX_P))
 # m_float evaluate_mse(Network *network, const Matrix *x, const Matrix *y);
 evaluate_mse = _bind("evaluate_mse", M_FLOAT, (CNETWORK_P,
-                     CMATRIX_P, CMATRIX_P))
+                                               CMATRIX_P, CMATRIX_P))
 # m_float evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y, m_float threshold);
 evaluate_accuracy = _bind("evaluate_accuracy", M_FLOAT,
                           (CNETWORK_P, CMATRIX_P, CMATRIX_P, M_FLOAT))
@@ -228,7 +278,6 @@ network_step = _bind("network_step", None, (CNETWORK_P,))
 # Matrix *network_output(Network *network);
 network_output = _bind("network_output", CMATRIX_P, (CNETWORK_P,))
 
-
 # Data Loader Methods
 # DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
 create_dataloader = _bind(
@@ -237,7 +286,6 @@ create_dataloader = _bind(
 # void destroy_dataloader(DataLoader *dl);
 destroy_dataloader = _bind("destroy_dataloader", None, (CDATALOADER_P,))
 
-
 # Loss Methods
 # m_float mean_square_error(Matrix *output, Matrix *target);
 mean_square_error = _bind("mean_square_error", M_FLOAT, (CMATRIX_P, CMATRIX_P))
@@ -245,7 +293,6 @@ mean_square_error = _bind("mean_square_error", M_FLOAT, (CMATRIX_P, CMATRIX_P))
 softmax_cross_entropy = _bind("softmax_cross_entropy", M_FLOAT, (CMATRIX_P, CMATRIX_P, UINT32_P,))
 # void gradient_loss(Matrix *output, Matrix *target, Matrix *gradient)
 gradient_loss = _bind("gradient_loss", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
-
 
 # UTILS
 seed = _bind("seed", None, (UINT32,))
@@ -270,9 +317,8 @@ embedding_backward = _bind("embedding_backward", None, (CEMBEDDING_P, CMATRIX_P)
 # void embedding_step(Embedding *embed, const Optimizer *opt, uint32_t batch_size)
 embedding_step = _bind("embedding_step", None, (CEMBEDDING_P, COPTIMIZER_P, UINT32))
 
-
 # print_layer
-# void print_layer(const LayerNode *node, const Optimizer *opt, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, uint32_t show_matrices)
-print_layer = _bind("print_layer", None, (CLAYERNODE_P, COPTIMIZER_P, UINT32, UINT32, M_FLOAT, DOUBLE, UINT32))
+# void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time)
+print_network = _bind("print_network", None, (CNETWORK_P, UINT32, UINT32, M_FLOAT, DOUBLE))
 training_ui_init = _bind("training_ui_init", None, None)
 training_ui_finish = _bind("training_ui_finish", None, None)

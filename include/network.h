@@ -3,6 +3,7 @@
 
 #include "layer.h"
 #include "attention.h"
+#include "feedforward.h"
 #include "optimizer.h"
 
 typedef struct {
@@ -10,13 +11,15 @@ typedef struct {
     uint32_t output;
     uint32_t embed_dim;
     uint32_t seq_len;
+    uint32_t hidden_dim;
 } Shape;
 
 
 
 typedef enum {
     LAYER_DENSE,
-    LAYER_ATTENTION
+    LAYER_ATTENTION,
+    LAYER_FFN
 } LayerType;
 
 typedef struct {
@@ -24,6 +27,7 @@ typedef struct {
     union {
         DenseLayer *dense;
         AttentionLayer *attention;
+        FFNLayer *ffn;
     };
 } LayerNode;
 

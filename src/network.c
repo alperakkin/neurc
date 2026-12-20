@@ -8,6 +8,7 @@
 #include "dashboard.h"
 #include "errors.h"
 #include "optimizer.h"
+#include "feedforward.h"
 #define _POSIX_C_SOURCE 199309L
 #include <time.h>
 
@@ -15,28 +16,43 @@ static Matrix *node_output(LayerNode *node)
 {
     if (node->type == LAYER_DENSE)
         return node->dense->post_activation;
-    return node->attention->o_proj->post_activation;
+    else if(node->type == LAYER_ATTENTION)
+        return node->attention->o_proj->post_activation;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->fc2->post_activation;
 }
 
 static Matrix *node_dx(LayerNode *node)
 {
     if (node->type == LAYER_DENSE)
         return node->dense->dX;
-    return node->attention->dX;
+    else if(node->type == LAYER_ATTENTION)
+        return node->attention->dX;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->dX;
+    else return node->dense->dX;
 }
 
 static uint32_t node_output_dim(LayerNode *node)
 {
     if (node->type == LAYER_DENSE)
         return node->dense->output_count;
-    return node->attention->embed_dim;
+    else if(node->type == LAYER_ATTENTION)
+        return node->attention->embed_dim;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->embed_dim;
+    else return 0;
 }
 
 static uint32_t node_batch_size(LayerNode *node)
 {
     if (node->type == LAYER_DENSE)
         return node->dense->batch_size;
-    return node->attention->batch_size * node->attention->seq_len;
+        else if(node->type == LAYER_ATTENTION)
+        return node->attention->batch_size * node->attention->seq_len;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->batch_size * node->ffn->seq_len;
+    else return 0;
 }
 
 static void node_resize_batch(LayerNode *node, uint32_t batch_size)
@@ -45,6 +61,9 @@ static void node_resize_batch(LayerNode *node, uint32_t batch_size)
         layer_resize_batch(node->dense, batch_size);
     else if (node->type == LAYER_ATTENTION)
         attention_resize_batch(node->attention, batch_size / node->attention->seq_len);
+    else if (node->type == LAYER_FFN)
+        ffn_resize_batch(node->ffn, batch_size / node->ffn->seq_len);
+
 }
 
 static void node_forward(LayerNode *node, const Matrix *input, bool prediction)
@@ -53,6 +72,8 @@ static void node_forward(LayerNode *node, const Matrix *input, bool prediction)
         forward(node->dense, input, prediction);
     else if (node->type == LAYER_ATTENTION)
         attention_forward(node->attention, input, prediction);
+    else if (node->type == LAYER_FFN)
+        ffn_forward(node->ffn, input, prediction);
 }
 
 static void node_backward(LayerNode *node, Matrix *gradient, bool skip_input_grad)
@@ -61,6 +82,8 @@ static void node_backward(LayerNode *node, Matrix *gradient, bool skip_input_gra
         backward(node->dense, gradient, skip_input_grad);
     else if (node->type == LAYER_ATTENTION)
         attention_backward(node->attention, gradient, skip_input_grad);
+    else if(node->type == LAYER_FFN)
+        ffn_backward(node->ffn, gradient, skip_input_grad);
 }
 
 static void node_step(LayerNode *node, Optimizer *opt)
@@ -72,6 +95,12 @@ static void node_step(LayerNode *node, Optimizer *opt)
         optimizer_step(opt, node->attention->k_proj);
         optimizer_step(opt, node->attention->v_proj);
         optimizer_step(opt, node->attention->o_proj);
+        layernorm_step(node->attention->layer_norm, opt, node->attention->batch_size * node->attention->seq_len);
+    } else if (node->type == LAYER_FFN) {
+        optimizer_step(opt, node->ffn->fc1);
+        optimizer_step(opt, node->ffn->fc2);
+        layernorm_step(node->ffn->layer_norm, opt, node->ffn->batch_size * node->ffn->seq_len);
+        
     }
 }
 
@@ -82,6 +111,8 @@ static void node_destroy(LayerNode *node)
         destroy_dense_layer(node->dense);
     else if (node->type == LAYER_ATTENTION)
         destroy_attention_layer(node->attention);
+    else if (node->type == LAYER_FFN)
+        destroy_ffn_layer(node->ffn);
     free(node);
 }
 
@@ -136,6 +167,11 @@ void add_layer(Network *network, Shape shape, Activations activation, LayerType 
     {
         node->attention = create_attention_layer(shape.embed_dim, shape.seq_len);
     }
+    else if (layer_type == LAYER_FFN)
+    {
+        node->ffn = create_ffn_layer(shape.embed_dim, shape.hidden_dim ,shape.seq_len);
+    }
+
 
     network->layers[network->length] = node;
     network->length++;
@@ -189,6 +225,8 @@ void network_step(Network *network)
 
     for (uint32_t index = network->length; index-- > 0; )
         node_step(network->layers[index], network->optimizer);
+    
+  
 }
 
 Matrix *network_output(Network *network)

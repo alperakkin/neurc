@@ -39,6 +39,7 @@ AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len)
     attention->dK_b = mat_create(seq_len, embed_dim, NULL);
     attention->dV_b = mat_create(seq_len, embed_dim, NULL);
     attention->P_b = mat_create(seq_len, seq_len, NULL);
+    attention->layer_norm = create_layernorm(embed_dim, 1e-5f);
 
     return attention;
 }
@@ -73,9 +74,11 @@ void attention_resize_batch(AttentionLayer *attn, uint32_t new_batch_size)
 
 void attention_forward(AttentionLayer *attn, const Matrix *input, bool prediction)
 {
-    forward(attn->q_proj, input, prediction);
-    forward(attn->k_proj, input, prediction);
-    forward(attn->v_proj, input, prediction);
+    layernorm_forward(attn->layer_norm, input);
+
+    forward(attn->q_proj, attn->layer_norm->output, prediction);
+    forward(attn->k_proj, attn->layer_norm->output, prediction);
+    forward(attn->v_proj, attn->layer_norm->output, prediction);
 
     for (uint32_t b = 0; b < attn->batch_size; b++)
     {
@@ -99,6 +102,7 @@ void attention_forward(AttentionLayer *attn, const Matrix *input, bool predictio
     }
     
     forward(attn->o_proj, attn->O_all, prediction);
+    mat_add(attn->o_proj->post_activation, input);
  
 
 }
@@ -143,6 +147,9 @@ void attention_backward(AttentionLayer *attn, Matrix *gradient, bool skip_input_
         mat_add(attn->dX, attn->q_proj->dX);
         mat_add(attn->dX, attn->k_proj->dX);
         mat_add(attn->dX, attn->v_proj->dX);
+        layernorm_backward(attn->layer_norm, attn->dX);
+        memcpy(attn->dX->data, attn->layer_norm->dX->data, attn->dX->row_size * attn->dX->col_size * sizeof(m_float));
+        mat_add(attn->dX, gradient);
     }
 
 }
@@ -176,6 +183,7 @@ void destroy_attention_layer(AttentionLayer *attn)
     mat_destroy(attn->dK_b);
     mat_destroy(attn->dV_b);
     mat_destroy(attn->P_b);
+    destroy_layernorm(attn->layer_norm);
     free(attn);
 
 }
