@@ -22,7 +22,7 @@
 
 void training_ui_init(void);
 void training_ui_finish(void);
-void print_activation_type(Activations type);
+void print_activation(Activations type);
 void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time);
 void mat_print_limit(const Matrix *m, uint32_t max_rows);
 void training_ui_init(void);

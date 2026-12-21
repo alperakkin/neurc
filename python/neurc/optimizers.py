@@ -9,6 +9,7 @@ class Activations(IntEnum):
     TANH = 2
     SOFTMAX = 3
     LINEAR = 4
+    GELU = 5
 
 
 class Optimizers(IntEnum):

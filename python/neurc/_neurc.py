@@ -58,7 +58,7 @@ class CDenseLayer(Structure):
         ("vB", CMATRIX_P),
         ("mW", CMATRIX_P),
         ("mB", CMATRIX_P),
-        ("activation_type", ENUM),
+        ("activation", ENUM),
         ("activation_function", CFUNCTYPE(M_FLOAT, M_FLOAT)),
         ("derivative_function", CFUNCTYPE(M_FLOAT, M_FLOAT))
     ]
@@ -69,6 +69,7 @@ CDENSELAYER_P = POINTER(CDenseLayer)
 
 class CAttentionLayer(Structure):
     _fields_ = [
+        ("activation", ENUM),
         ("embed_dim", UINT32),
         ("batch_size", UINT32),
         ("seq_len", UINT32),
@@ -90,6 +91,18 @@ class CAttentionLayer(Structure):
         ("V_b_T", CMATRIX_P),
         ("P_b_T", CMATRIX_P),
         ("dS_b_T", CMATRIX_P),
+        ("num_heads", UINT32),
+        ("head_dim", UINT32),
+        ("Q_h", CMATRIX_P),
+        ("K_h", CMATRIX_P),
+        ("V_h", CMATRIX_P),
+        ("O_h", CMATRIX_P),
+        ("dO_h", CMATRIX_P),
+        ("dQ_h", CMATRIX_P),
+        ("dK_h", CMATRIX_P),
+        ("dV_h", CMATRIX_P),
+        ("K_h_T", CMATRIX_P),
+        ("V_h_T", CMATRIX_P)
     ]
 
 
@@ -119,6 +132,7 @@ CATTENTIONLAYER_P = POINTER(CAttentionLayer)
 
 class CFFNLayer(Structure):
     _fields_ = [
+        ("activation", ENUM),
         ("embed_dim", UINT32),
         ("hidden_dim", UINT32),
         ("seq_len", UINT32),

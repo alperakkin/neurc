@@ -18,7 +18,8 @@ typedef enum {
     RELU,
     TANH,
     SOFTMAX,
-    LINEAR
+    LINEAR,
+    GELU
 
 } Activations;
 #endif

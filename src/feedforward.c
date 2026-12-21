@@ -6,7 +6,7 @@
 
 
 
-FFNLayer *create_ffn_layer(uint32_t embed_dim, uint32_t hidden_dim, uint32_t seq_len)
+FFNLayer *create_ffn_layer(uint32_t embed_dim, uint32_t hidden_dim, uint32_t seq_len, Activations activation)
 {
     FFNLayer *layer = calloc(1, sizeof(FFNLayer));
     if (!layer) panic("FFN Layer could not be initialized", NEURC_ALLOC_ERROR);
@@ -14,9 +14,10 @@ FFNLayer *create_ffn_layer(uint32_t embed_dim, uint32_t hidden_dim, uint32_t seq
     layer->hidden_dim = hidden_dim;
     layer->seq_len = seq_len;
     layer->batch_size = 0;
+    layer->activation = activation;
 
     layer->layer_norm = create_layernorm(embed_dim, 1e-5f);
-    layer->fc1 = create_dense_layer(embed_dim, hidden_dim, RELU);
+    layer->fc1 = create_dense_layer(embed_dim, hidden_dim, activation);
     layer->fc2 = create_dense_layer(hidden_dim, embed_dim, LINEAR);
     layer->dX = NULL;
 

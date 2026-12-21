@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <math.h>
 
-DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation_type)
+DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation)
 {
    
 
@@ -29,10 +29,10 @@ DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Acti
     layer->mB = mat_create(1, output_count, NULL);
 
 
-    layer->activation_type = activation_type;
+    layer->activation = activation;
    
     m_float a = sqrtf(6.0f / input_count);
-    if(activation_type == LINEAR) a *= 0.1f;
+    if(activation == LINEAR) a *= 0.1f;
 
     random_fill(layer->weights, -a, a);
     assign_activation(layer);
@@ -68,7 +68,7 @@ void layer_resize_batch(DenseLayer *layer, uint32_t new_batch_size)
 
 void assign_activation(DenseLayer *layer)
 {
-    switch (layer->activation_type)
+    switch (layer->activation)
     {
 
         case RELU:
@@ -265,7 +265,7 @@ void forward(DenseLayer *layer, const Matrix *input, bool prediction)
     add_bias(layer->pre_activation, layer->bias);
     mat_copy(layer->pre_activation, layer->post_activation);
 
-    if (layer->activation_type == SOFTMAX) softmax_func(layer->post_activation);
+    if (layer->activation == SOFTMAX) softmax_func(layer->post_activation);
     else map(layer->post_activation, layer->activation_function);
 }
 
@@ -276,7 +276,7 @@ void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad)
     assert_matrix_is_allocated(gradient);
     assert_matrix_size(gradient, layer->batch_size, layer->output_count);
    
-    if (layer->activation_type == SOFTMAX)
+    if (layer->activation == SOFTMAX)
     {
         
         mat_copy(gradient, layer->delta);

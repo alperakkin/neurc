@@ -22,10 +22,15 @@ void get_path(char *model_path, uint32_t path_size, const char *model_name)
 
 static void save_dense_params(FILE *fp, const DenseLayer *layer)
 {
-    fwrite(&layer->weights->row_size, sizeof(uint32_t), 1, fp);
-    fwrite(&layer->weights->col_size, sizeof(uint32_t), 1, fp);
-    size_t w_size = get_size(layer->weights);
-    fwrite(layer->weights->data, sizeof(m_float), w_size, fp);
+    uint32_t is_tied = layer->is_tied ? 1u : 0u;
+    fwrite(&is_tied, sizeof(uint32_t), 1, fp);
+
+    if (!layer->is_tied) {
+        fwrite(&layer->weights->row_size, sizeof(uint32_t), 1, fp);
+        fwrite(&layer->weights->col_size, sizeof(uint32_t), 1, fp);
+        size_t w_size = get_size(layer->weights);
+        fwrite(layer->weights->data, sizeof(m_float), w_size, fp);
+    }
 
     fwrite(&layer->bias->row_size, sizeof(uint32_t), 1, fp);
     fwrite(&layer->bias->col_size, sizeof(uint32_t), 1, fp);
@@ -35,29 +40,37 @@ static void save_dense_params(FILE *fp, const DenseLayer *layer)
 
 static void load_dense_params(FILE *fp, DenseLayer *layer)
 {
+    uint32_t is_tied = 0;
+    if (fread(&is_tied, sizeof(is_tied), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read layer is_tied", NEURC_FILE_ERROR);
+    }
+
     uint32_t row_size;
     uint32_t col_size;
 
-    if (fread(&row_size, sizeof(row_size), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read weight row_size", NEURC_FILE_ERROR);
-    }
+    if (!is_tied) {
+        if (fread(&row_size, sizeof(row_size), 1, fp) != 1) {
+            fclose(fp);
+            panic("Failed to read weight row_size", NEURC_FILE_ERROR);
+        }
 
-    if (fread(&col_size, sizeof(col_size), 1, fp) != 1) {
-        fclose(fp);
-        panic("Failed to read weight col_size", NEURC_FILE_ERROR);
-    }
+        if (fread(&col_size, sizeof(col_size), 1, fp) != 1) {
+            fclose(fp);
+            panic("Failed to read weight col_size", NEURC_FILE_ERROR);
+        }
 
-    Matrix *weights = layer->weights;
-    if (weights->row_size != row_size || weights->col_size != col_size) {
-        fclose(fp);
-        panic("Invalid file format [weight dimensions mismatch]", NEURC_FILE_ERROR);
-    }
+        Matrix *weights = layer->weights;
+        if (weights->row_size != row_size || weights->col_size != col_size) {
+            fclose(fp);
+            panic("Invalid file format [weight dimensions mismatch]", NEURC_FILE_ERROR);
+        }
 
-    size_t w_total = (size_t)row_size * col_size;
-    if (fread(weights->data, sizeof(m_float), w_total, fp) != w_total) {
-        fclose(fp);
-        panic("Failed to read weight data", NEURC_FILE_ERROR);
+        size_t w_total = (size_t)row_size * col_size;
+        if (fread(weights->data, sizeof(m_float), w_total, fp) != w_total) {
+            fclose(fp);
+            panic("Failed to read weight data", NEURC_FILE_ERROR);
+        }
     }
 
     if (fread(&row_size, sizeof(row_size), 1, fp) != 1) {
@@ -127,22 +140,26 @@ void save_model(const char *model_name, Network *network)
 
         if (node->type == LAYER_DENSE) {
             DenseLayer *layer = node->dense;
-            uint32_t act_type = (uint32_t)layer->activation_type;
+            uint32_t act_type = (uint32_t)layer->activation;
             fwrite(&layer->input_count, sizeof(uint32_t), 1, fp);
             fwrite(&layer->output_count, sizeof(uint32_t), 1, fp);
             fwrite(&act_type, sizeof(uint32_t), 1, fp);
             save_dense_params(fp, layer);
         } else if (node->type == LAYER_ATTENTION) {
             AttentionLayer *attn = node->attention;
+            uint32_t act_type = (uint32_t)attn->activation;
+            fwrite(&act_type, sizeof(uint32_t), 1, fp);
             fwrite(&attn->embed_dim, sizeof(uint32_t), 1, fp);
             fwrite(&attn->seq_len, sizeof(uint32_t), 1, fp);
-            fwrite(&attn->num_heads, sizeof(uint32_t),1, fp);
+            fwrite(&attn->num_heads, sizeof(uint32_t), 1, fp);
             save_dense_params(fp, attn->q_proj);
             save_dense_params(fp, attn->k_proj);
             save_dense_params(fp, attn->v_proj);
             save_dense_params(fp, attn->o_proj);
         } else if (node->type == LAYER_FFN) {
             FFNLayer *ffn = node->ffn;
+            uint32_t act_type = (uint32_t)ffn->activation;
+            fwrite(&act_type, sizeof(uint32_t), 1, fp);
             fwrite(&ffn->embed_dim, sizeof(uint32_t), 1, fp);
             fwrite(&ffn->hidden_dim, sizeof(uint32_t), 1, fp);
             fwrite(&ffn->seq_len, sizeof(uint32_t), 1, fp);
@@ -303,6 +320,11 @@ Network *load_model(const char *model_name)
             add_layer(network, (Shape){.input = input_count, .output = output_count}, (Activations)activation, LAYER_DENSE);
             load_dense_params(fp, network->layers[index]->dense);
         } else if (layer_type == LAYER_ATTENTION) {
+            uint32_t activation;
+            if (fread(&activation, sizeof(activation), 1, fp) != 1) {
+                fclose(fp);
+                panic("Failed to read layer activation", NEURC_FILE_ERROR);
+            }
             uint32_t embed_dim;
             if (fread(&embed_dim, sizeof(embed_dim), 1, fp) != 1) {
                 fclose(fp);
@@ -320,13 +342,18 @@ Network *load_model(const char *model_name)
                 panic("Failed to read attention num_heads", NEURC_FILE_ERROR);
             }
 
-            add_layer(network, (Shape){.embed_dim = embed_dim, .seq_len = seq_len, .num_heads = num_heads}, LINEAR, LAYER_ATTENTION);
+            add_layer(network, (Shape){.embed_dim = embed_dim, .seq_len = seq_len, .num_heads = num_heads}, activation, LAYER_ATTENTION);
             AttentionLayer *attn = network->layers[index]->attention;
             load_dense_params(fp, attn->q_proj);
             load_dense_params(fp, attn->k_proj);
             load_dense_params(fp, attn->v_proj);
             load_dense_params(fp, attn->o_proj);
         } else if (layer_type == LAYER_FFN) {
+            uint32_t activation;
+            if (fread(&activation, sizeof(activation), 1, fp) != 1) {
+                fclose(fp);
+                panic("Failed to read layer activation", NEURC_FILE_ERROR);
+            }
             uint32_t embed_dim;
             if (fread(&embed_dim, sizeof(embed_dim), 1, fp) != 1) {
                 fclose(fp);
@@ -345,7 +372,7 @@ Network *load_model(const char *model_name)
                 panic("Failed to read ffn seq_len", NEURC_FILE_ERROR);
             }
 
-            add_layer(network, (Shape){.embed_dim = embed_dim, .hidden_dim = hidden_dim, .seq_len = seq_len}, LINEAR, LAYER_FFN);
+            add_layer(network, (Shape){.embed_dim = embed_dim, .hidden_dim = hidden_dim, .seq_len = seq_len}, activation, LAYER_FFN);
             FFNLayer *ffn = network->layers[index]->ffn;
             load_dense_params(fp, ffn->fc1);
             load_dense_params(fp, ffn->fc2);

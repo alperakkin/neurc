@@ -7,6 +7,7 @@
 
 typedef struct 
 {
+  Activations activation;
   uint32_t embed_dim;
   uint32_t hidden_dim;
   uint32_t seq_len;
@@ -21,7 +22,7 @@ typedef struct
 
 
 
-FFNLayer *create_ffn_layer(uint32_t embed_dim, uint32_t hidden_dim, uint32_t seq_len);
+FFNLayer *create_ffn_layer(uint32_t embed_dim, uint32_t hidden_dim, uint32_t seq_len, Activations activation);
 void ffn_resize_batch(FFNLayer *layer, uint32_t new_batch_size);
 void ffn_forward(FFNLayer *layer, const Matrix *input, bool prediction);
 void ffn_backward(FFNLayer *layer, Matrix *grad, bool skip_input_grad);

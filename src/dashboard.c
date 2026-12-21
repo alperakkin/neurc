@@ -26,10 +26,10 @@ static void record_loss(m_float loss) {
 
 static int get_terminal_width(void) {
     struct winsize w;
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == 0 && w.ws_col >= 104) {
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == 0 && w.ws_col >= 114) {
         return (int)w.ws_col;
     }
-    return 104;
+    return 114;
 }
 
 static void print_repeat(const char *str, int count) {
@@ -55,19 +55,25 @@ void training_ui_finish(void) {
     fflush(stdout);
 }
 
-void print_activation_type(Activations type)
-{
-    printf(ANSI_BOLD "Activation : " ANSI_RESET);
-    switch (type)
-    {
-    case SIGMOID: printf(ANSI_GREEN "SIGMOID" ANSI_RESET); break;
-    case RELU:    printf(ANSI_GREEN "RELU" ANSI_RESET);    break;
-    case TANH:    printf(ANSI_GREEN "TANH" ANSI_RESET);    break;
-    case SOFTMAX: printf(ANSI_GREEN "SOFTMAX" ANSI_RESET); break;
-    case LINEAR:  printf(ANSI_GREEN "LINEAR" ANSI_RESET); break;
-    default:      printf(ANSI_RED "Undefined" ANSI_RESET); break;
+static const char *get_activation_name(Activations type) {
+    switch (type) {
+        case SIGMOID: return "SIGMOID";
+        case RELU:    return "RELU";
+        case TANH:    return "TANH";
+        case SOFTMAX: return "SOFTMAX";
+        case LINEAR:  return "LINEAR";
+        case GELU:    return "GELU";
+        default:      return "UNDEF";
     }
-    printf("\n");
+}
+
+void print_activation(Activations type) {
+    const char *name = get_activation_name(type);
+    if (strcmp(name, "UNDEF") == 0) {
+        printf(ANSI_BOLD "Activation : " ANSI_RESET ANSI_RED "Undefined\n" ANSI_RESET);
+    } else {
+        printf(ANSI_BOLD "Activation : " ANSI_RESET ANSI_GREEN "%s\n" ANSI_RESET, name);
+    }
 }
 
 static const char *get_optimizer_name(OptimizerType type) {
@@ -114,89 +120,100 @@ static uint32_t get_network_params(const Network *network) {
     return total;
 }
 
-static void matrix_stats_update(const Matrix *m, m_float *min_v, m_float *max_v, double *sum, uint64_t *count, int *has_nan, int *initialized) {
+static void matrix_stats_update(const Matrix *m, double *sum, double *sq_sum, uint64_t *count, int *has_nan) {
     if (!m || !m->data) return;
     uint32_t total = m->row_size * m->col_size;
     for (uint32_t i = 0; i < total; i++) {
-        m_float val = m->data[i];
+        double val = (double)m->data[i];
         if (isnan(val) || isinf(val)) {
             *has_nan = 1;
             continue;
         }
-        if (!*initialized) {
-            *min_v = val;
-            *max_v = val;
-            *initialized = 1;
-        } else {
-            if (val < *min_v) *min_v = val;
-            if (val > *max_v) *max_v = val;
-        }
-        *sum += (double)val;
+        *sum += val;
+        *sq_sum += val * val;
         (*count)++;
     }
+}
+
+static void calc_std_norm(double sum, double sq_sum, uint64_t count, double *out_std, double *out_norm) {
+    if (count == 0) {
+        *out_std = 0.0;
+        *out_norm = 0.0;
+        return;
+    }
+    double mean = sum / (double)count;
+    double var = (sq_sum / (double)count) - (mean * mean);
+    if (var < 0.0) var = 0.0;
+    *out_std = sqrt(var);
+    *out_norm = sqrt(sq_sum);
 }
 
 static void print_layer_summary_row(uint32_t idx, const LayerNode *node, int inner_width) {
     char measure_buf[256];
     char shape_buf[32];
     const char *name = get_layer_type_name(node->type);
+    const char *act_name = "-";
     uint32_t params = get_layer_params(node);
 
-    m_float w_min = 0.0, w_max = 0.0;
-    double w_sum = 0.0;
+    double w_sum = 0.0, w_sq = 0.0;
     uint64_t w_cnt = 0;
-    int w_nan = 0, w_init = 0;
+    int w_nan = 0;
 
-    m_float g_min = 0.0, g_max = 0.0;
-    double g_sum = 0.0;
+    double g_sum = 0.0, g_sq = 0.0;
     uint64_t g_cnt = 0;
-    int g_nan = 0, g_init = 0;
+    int g_nan = 0;
 
     if (node->type == LAYER_DENSE && node->dense) {
         snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->dense->input_count, node->dense->output_count);
+        act_name = get_activation_name(node->dense->activation);
         const Matrix *W = node->dense->is_tied ? node->dense->tied_weights : node->dense->weights;
         const Matrix *dW = node->dense->is_tied ? node->dense->tied_dW : node->dense->dW;
-        matrix_stats_update(W, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
+        matrix_stats_update(W, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(dW, &g_sum, &g_sq, &g_cnt, &g_nan);
     } else if (node->type == LAYER_ATTENTION && node->attention) {
         snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->attention->embed_dim, node->attention->seq_len);
-        matrix_stats_update(node->attention->q_proj->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(node->attention->k_proj->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(node->attention->v_proj->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(node->attention->o_proj->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(node->attention->q_proj->dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
-        matrix_stats_update(node->attention->k_proj->dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
-        matrix_stats_update(node->attention->v_proj->dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
-        matrix_stats_update(node->attention->o_proj->dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
+        act_name =get_activation_name(node->attention->activation);
+        matrix_stats_update(node->attention->q_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->k_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->v_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->o_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->q_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->attention->k_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->attention->v_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->attention->o_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
     } else if (node->type == LAYER_FFN && node->ffn) {
         snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->ffn->embed_dim, node->ffn->hidden_dim);
-        matrix_stats_update(node->ffn->fc1->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(node->ffn->fc2->weights, &w_min, &w_max, &w_sum, &w_cnt, &w_nan, &w_init);
-        matrix_stats_update(node->ffn->fc1->dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
-        matrix_stats_update(node->ffn->fc2->dW, &g_min, &g_max, &g_sum, &g_cnt, &g_nan, &g_init);
+        act_name =get_activation_name(node->ffn->activation);
+        matrix_stats_update(node->ffn->fc1->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->ffn->fc2->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->ffn->fc1->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->ffn->fc2->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
     } else {
         snprintf(shape_buf, sizeof(shape_buf), "-");
     }
 
-    double w_mean = (w_cnt > 0) ? (w_sum / (double)w_cnt) : 0.0;
-    double g_mean = (g_cnt > 0) ? (g_sum / (double)g_cnt) : 0.0;
+    double w_std = 0.0, w_norm = 0.0;
+    double g_std = 0.0, g_norm = 0.0;
+    calc_std_norm(w_sum, w_sq, w_cnt, &w_std, &w_norm);
+    calc_std_norm(g_sum, g_sq, g_cnt, &g_std, &g_norm);
 
     const char *flag = (w_nan || g_nan) ? " [!NaN!]" : "";
 
     char w_buf[40];
     char g_buf[40];
-    snprintf(w_buf, sizeof(w_buf), "%7.4f / %7.4f / %7.4f", (double)w_min, (double)w_max, w_mean);
-    snprintf(g_buf, sizeof(g_buf), "%7.4f / %7.4f / %7.4f", (double)g_min, (double)g_max, g_mean);
+    snprintf(w_buf, sizeof(w_buf), "%8.4f / %9.4f", w_std, w_norm);
+    snprintf(g_buf, sizeof(g_buf), "%8.4f / %9.4f", g_std, g_norm);
 
     int cols = snprintf(measure_buf, sizeof(measure_buf),
-                        "  #%02u %-9s | %-9s | %7u | %-27s | %-27s%s",
-                        idx, name, shape_buf, params, w_buf, g_buf, flag);
+                        "  #%02u %-9s | %-9s | %-7s | %7u | %-20s | %-20s%s",
+                        idx, name, shape_buf, act_name, params, w_buf, g_buf, flag);
 
     printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_DIM "#%02u" ANSI_RESET " " ANSI_MAGENTA "%-9s" ANSI_RESET
            " │ " ANSI_CYAN "%-9s" ANSI_RESET
+           " │ " ANSI_GREEN "%-7s" ANSI_RESET
            " │ " ANSI_YELLOW "%7u" ANSI_RESET
-           " │ %-27s │ %-27s",
-           idx, name, shape_buf, params, w_buf, g_buf);
+           " │ %-20s │ %-20s",
+           idx, name, shape_buf, act_name, params, w_buf, g_buf);
 
     if (w_nan || g_nan) {
         printf(ANSI_RED ANSI_BOLD " [!NaN!]" ANSI_RESET);
@@ -258,6 +275,7 @@ static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs, do
 
     print_padded_end(inner_width, prefix_cols + bar_width + suffix_cols);
 }
+
 static void print_loss_chart(int inner_width) {
     const int chart_height = 6;
     const char *blocks[] = {" ", " ", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
@@ -333,8 +351,7 @@ static void print_loss_chart(int inner_width) {
     }
 }
 
-void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time)
-{
+void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time) {
     if (!network || network->length == 0 || !network->layers) {
         printf(ANSI_RED "[Error: NULL or Empty Network]\n" ANSI_RESET);
         return;
@@ -413,14 +430,15 @@ void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs
 
     char tbl_hdr[256];
     int tbl_cols = snprintf(tbl_hdr, sizeof(tbl_hdr),
-                            "  %-13s | %-9s | %7s | %-27s | %-27s",
-                            "Layer", "Shape", "Params", "W (min / max / mean)", "dW (min / max / mean)");
+                            "  %-13s | %-9s | %-7s | %7s | %-20s | %-20s",
+                            "Layer", "Shape", "Act", "Params", "W (std / norm)", "dW (std / norm)");
     printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_BOLD "%-13s" ANSI_RESET
            " │ " ANSI_BOLD "%-9s" ANSI_RESET
+           " │ " ANSI_BOLD "%-7s" ANSI_RESET
            " │ " ANSI_BOLD "%7s" ANSI_RESET
-           " │ " ANSI_BOLD "%-27s" ANSI_RESET
-           " │ " ANSI_BOLD "%-27s" ANSI_RESET,
-           "Layer", "Shape", "Params", "W (min / max / mean)", "dW (min / max / mean)");
+           " │ " ANSI_BOLD "%-20s" ANSI_RESET
+           " │ " ANSI_BOLD "%-20s" ANSI_RESET,
+           "Layer", "Shape", "Act", "Params", "W (std / norm)", "dW (std / norm)");
     print_padded_end(inner_width, tbl_cols);
 
     for (uint32_t i = 0; i < network->length; i++) {
@@ -440,8 +458,7 @@ void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs
     fflush(stdout);
 }
 
-void mat_print_limit(const Matrix *m, uint32_t max_rows)
-{
+void mat_print_limit(const Matrix *m, uint32_t max_rows) {
     if (m == NULL) {
         printf(ANSI_RED "[Matrix: NULL]\n" ANSI_RESET);
         return;

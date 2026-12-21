@@ -27,7 +27,7 @@ typedef struct {
     Matrix *vB;
     Matrix *mW;
     Matrix *mB;
-    Activations activation_type;
+    Activations activation;
     m_float (*activation_function)(m_float);
     m_float (*derivative_function)(m_float);
 
@@ -46,7 +46,7 @@ typedef struct {
 
 void layer_resize_batch(DenseLayer *layer, uint32_t new_batch_size);
 void assign_activation(DenseLayer *layer);
-DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation_type);
+DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation);
 void destroy_dense_layer(DenseLayer *layer);
 
 

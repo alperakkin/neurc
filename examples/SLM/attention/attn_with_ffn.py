@@ -2,7 +2,7 @@ import numpy as np
 from neurc.network import Net, Activations, Optimizer, Optimizers, LayerType, Shape, HyperParameters
 from neurc.loss import Loss
 from neurc.embedding import Embedding
-from neurc.utils import get_rng, set_num_threads
+from neurc.utils import get_rng
 
 
 with open("examples/SLM/embedding/input.txt", "r") as f:
@@ -117,3 +117,5 @@ def generate(prompt: str, max_new_tokens: int = hp.max_new_tokens, temperature: 
 user_input = "All:\nWe know't, we know't."
 reply = generate(user_input)
 print(f"{reply}")
+
+attn_net.save_model("data/slm")

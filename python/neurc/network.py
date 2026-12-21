@@ -1,14 +1,17 @@
 from . import _neurc
 from .matrix import Matrix
-from .optimizers import Optimizers, Optimizer, Activations
+from .optimizers import Optimizer, Activations
 from .embedding import Embedding
 from .loss import Loss
 from .utils import get_rng, set_num_threads, seed
 from enum import IntEnum
-import numpy as np
 from dataclasses import dataclass
 import time
 import math
+import json
+from pathlib import Path
+from dataclasses import asdict
+import numpy as np
 
 
 class LayerType(IntEnum):
@@ -50,6 +53,7 @@ class Net:
         self._optimizer = None
         self._embedding = embedding
         self.hyper_parameters = hyper_parameters or HyperParameters()
+        self._tie_weights = False
         set_num_threads(self.hyper_parameters.number_of_threads)
         seed(self.hyper_parameters.seed)
         self.__init__layers(layers)
@@ -115,9 +119,34 @@ class Net:
         _neurc.set_optimizer(self._ptr, optimizer._c)
         self._optimizer = optimizer
 
+    def get_layer_params(self, layer: any) -> int:
+        if layer.get('type') == LayerType.DENSE:
+            a = layer.get('shape').input_count
+            b = layer.get('shape').output_count
+            return (a * b) + b
+        elif layer.get('type') == LayerType.ATTENTION:
+            d = layer.get('shape').embed_dim
+            return 4 * ((d * d) + d) + (2 * d)
+        elif layer.get('type') == LayerType.FFN:
+            d = layer.get('shape').embed_dim
+            h = layer.get('shape').hidden_dim
+            return (d * h) + h + (h * d) + d + (2 * d)
+        return 0
+
+    @property
+    def total_params(self):
+        total = 0
+        for layer in self._layers:
+            total += self.get_layer_params(layer)
+        return total
+
     @classmethod
     def load_model(cls, path: str) -> "Net":
-        ptr = _neurc.load_model(path.encode())
+        p = Path(path)
+
+        model_path = str(p / "model").encode("utf-8")
+        hyper_path = p / f"hyperparams.neurc"
+        ptr = _neurc.load_model(model_path)
         if not ptr:
             raise FileNotFoundError(path)
 
@@ -127,17 +156,76 @@ class Net:
         net._layers = []
         net._optimizer = None
 
+        if hyper_path.exists():
+            with open(hyper_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            net.hyper_parameters = HyperParameters(**data)
+        else:
+            net.hyper_parameters = HyperParameters()
+
+        emb_path = p / "embedding.npy"
+        if emb_path.exists():
+            emb_arr = np.load(emb_path)
+            vocab_size, dim = emb_arr.shape
+            context_len = net.hyper_parameters.context_len
+            emb = Embedding(vocab_size, dim, context_len)
+            emb.weights = emb_arr
+            net._embedding = emb
+            net.needs_input_grad = True
+        else:
+            net._embedding = None
+
+        meta_path = p / "meta.json"
+        if meta_path.exists():
+            with open(meta_path, "r") as f:
+                meta = json.load(f)
+            if meta.get("tie_weights", False):
+                net.tie_weights()
+
         c_net = ptr.contents
         net._batch_size = c_net.batch_size
 
         for i in range(c_net.length):
-            layer = c_net.layers[i].contents
-            net._layers.append(
-                {'shape': (layer.input_count, layer.output_count), 'activation': Activations(layer.activation_type), 'layer_type': LayerType(layer.layer_type)})
+            node = c_net.layers[i].contents
+            l_type = LayerType(node.type)
+
+            if l_type == LayerType.DENSE:
+                l = node.dense.contents
+                net._layers.append({
+                    'shape': Shape(inputs=l.input_count, outputs=l.output_count),
+                    'activation': Activations(l.activation),
+                    'type': l_type
+                })
+            elif l_type == LayerType.ATTENTION:
+                l = node.attention.contents
+                net._layers.append({
+                    'shape': Shape(embed_dim=l.embed_dim, seq_len=l.seq_len, num_heads=l.num_heads),
+                    'activation': Activations(l.activation),
+                    'type': l_type
+                })
+            elif l_type == LayerType.FFN:
+                l = node.ffn.contents
+                net._layers.append({
+                    'shape': Shape(embed_dim=l.embed_dim, hidden_dim=l.hidden_dim, seq_len=l.seq_len),
+                    'activation': Activations(l.activation),
+                    'type': l_type
+                })
         return net
 
     def save_model(self, path: str) -> None:
-        _neurc.save_model(path.encode(), self._ptr)
+        p = Path(path)
+        p.mkdir(exist_ok=True, parents=True)
+        model_path = str(p / "model").encode("utf-8")
+        hyper_path = p / f"hyperparams.neurc"
+        _neurc.save_model(model_path, self._ptr)
+        with open(hyper_path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(asdict(self.hyper_parameters)))
+        if self._embedding is not None:
+            emb_path = p / "embedding.npy"
+            np.save(emb_path, self._embedding.weights)
+        meta_path = p / "meta.json"
+        with open(meta_path, "w") as f:
+            json.dump({"tie_weights": self._tie_weights}, f)
 
     def forward(self, inp: Matrix) -> Matrix:
         if self._embedding:
@@ -185,6 +273,7 @@ class Net:
             rows_per_batch = self.batch_size // seq_len
             if tie_weights:
                 self.tie_weights()
+                self._tie_weights = True
         else:
             rows_per_batch = self.batch_size
 

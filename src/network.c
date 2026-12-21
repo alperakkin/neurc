@@ -168,11 +168,11 @@ void add_layer(Network *network, Shape shape, Activations activation, LayerType 
     }
     else if (layer_type == LAYER_ATTENTION)
     {
-        node->attention = create_attention_layer(shape.embed_dim, shape.seq_len, shape.num_heads);
+        node->attention = create_attention_layer(shape.embed_dim, shape.seq_len, shape.num_heads, activation);
     }
     else if (layer_type == LAYER_FFN)
     {
-        node->ffn = create_ffn_layer(shape.embed_dim, shape.hidden_dim ,shape.seq_len);
+        node->ffn = create_ffn_layer(shape.embed_dim, shape.hidden_dim ,shape.seq_len, activation);
     }
 
 
