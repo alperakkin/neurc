@@ -12,6 +12,8 @@ m_float derive_tanh_func(m_float val);
 m_float derive_relu_func(m_float val);
 m_float linear_func(m_float val);
 m_float derive_linear(m_float val);
+m_float gelu_func(m_float val);
+m_float derive_gelu_func(m_float val);
 
 typedef enum {
     SIGMOID,

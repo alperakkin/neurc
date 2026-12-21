@@ -87,6 +87,10 @@ void assign_activation(DenseLayer *layer)
             layer->activation_function = linear_func;
             layer->derivative_function = derive_linear;
             break;
+        case GELU:
+            layer->activation_function = gelu_func;
+            layer->derivative_function = derive_gelu_func;
+            break;
         default:
             break;
     }
