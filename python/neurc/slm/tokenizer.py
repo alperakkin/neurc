@@ -68,8 +68,16 @@ class BPETokenizer:
                 )
         print()
 
-    def encode(self, text: str) -> np.ndarray:
+    def encode(self, text: str, log_every: int = 10, show_progress: bool = True) -> np.ndarray:
         ids = list(text.encode("utf-8"))
+        start_len = len(ids)
+        total = len(self.merges)
+        t0 = time.perf_counter()
+        step = 0
+
+        if show_progress and total == 0:
+            render_progress_bar("BPE ENCODE", 0, 0, time.perf_counter() - t0, done=True)
+
         while len(ids) >= 2:
             stats = self._get_stats(ids)
             pair = min(stats, key=lambda p: self.merges.get(p, float("inf")))
@@ -77,6 +85,32 @@ class BPETokenizer:
                 break
             new_id = self.merges[pair]
             ids = self._merge(ids, pair, new_id)
+            step += 1
+
+            if show_progress and (step % log_every == 0 or step == total):
+                elapsed = time.perf_counter() - t0
+                ratio = start_len / len(ids) if len(ids) > 0 else 1.0
+                render_progress_bar(
+                    "BPE ENCODE",
+                    step,
+                    total,
+                    elapsed,
+                    extra=f"ID:{new_id:<4} {ratio:.2f}x",
+                    bar_width=20,
+                )
+
+        if show_progress and total > 0:
+            ratio = start_len / len(ids) if len(ids) > 0 else 1.0
+            render_progress_bar(
+                "BPE ENCODE",
+                total,
+                total,
+                time.perf_counter() - t0,
+                extra=f"Len:{len(ids)} ({ratio:.2f}x)",
+                bar_width=20,
+                done=True,
+            )
+
         return np.array(ids, dtype=np.uint32)
 
     def decode(self, ids: list) -> str:
