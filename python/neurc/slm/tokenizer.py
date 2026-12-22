@@ -2,9 +2,9 @@
 from collections import Counter
 import numpy as np
 import json
-import sys
 import time
 from ..utils import render_progress_bar
+from pathlib import Path
 
 
 class BPETokenizer:
@@ -86,6 +86,9 @@ class BPETokenizer:
         return b"".join(byte_arr).decode("utf-8", errors="replace")
 
     def save(self, path: str, log_every: int = 10) -> None:
+        p = Path(path)
+        p.mkdir(parents=True, exist_ok=True)
+        token_path = p / f"token_{self.vocab_size}.json"
         t0 = time.perf_counter()
         items = list(self.merges.items())
         total = len(items)
@@ -99,17 +102,19 @@ class BPETokenizer:
                 if i % log_every == 0 or i == total:
                     render_progress_bar("BPE SAVE", i, total, time.perf_counter() - t0)
 
-        with open(f"{path}.json", "w", encoding="utf-8") as f:
+        with open(str(token_path), "w", encoding="utf-8") as f:
             json.dump({'vocab_size': self.vocab_size, 'merges': json_list}, f)
 
         render_progress_bar(
             "BPE SAVE", total, total, time.perf_counter() - t0,
-            extra=f"Saved: {path}.json", done=True
+            extra=f"Saved: {token_path}", done=True
         )
 
     def load(self, path: str, log_every: int = 10) -> None:
+        p = Path(path)
+        token_path = p / f"token_{self.vocab_size}.json"
         t0 = time.perf_counter()
-        with open(f"{path}.json", "r", encoding="utf-8") as f:
+        with open(str(token_path), "r", encoding="utf-8") as f:
             data = json.load(f)
 
         self.merges = {}
@@ -132,5 +137,5 @@ class BPETokenizer:
 
         render_progress_bar(
             "BPE LOAD", total, total, time.perf_counter() - t0,
-            extra=f"Loaded: {path}.json", done=True
+            extra=f"Loaded: {token_path}", done=True
         )

@@ -14,8 +14,8 @@ with open("examples/SLM/embedding/input.txt", "r") as f:
 tokenizer = BPETokenizer(vocab_size=512)
 
 tokenizer.train(text)
-tokenizer.save(f"data/bpe_tokenizer_{tokenizer.vocab_size}")
-tokenizer.load(f"data/bpe_tokenizer_{tokenizer.vocab_size}")
+tokenizer.save(f"data/bpe_tokenizer")
+tokenizer.load(f"data/bpe_tokenizer")
 
 V = tokenizer.vocab_size
 STEPS = 1

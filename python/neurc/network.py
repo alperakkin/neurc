@@ -208,7 +208,7 @@ class Net:
                     'type': l_type
                 })
         render_progress_bar(f"Model: {path}", c_net.length+3, c_net.length+3,
-                            time.perf_counter() - t0, extra="Model Loaded!")
+                            time.perf_counter() - t0, extra="Model Loaded!", done=True)
         return net
 
     def save_model(self, path: str) -> None:
