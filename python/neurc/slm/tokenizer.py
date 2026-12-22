@@ -96,7 +96,7 @@ class BPETokenizer:
                     total,
                     elapsed,
                     extra=f"ID:{new_id:<4} {ratio:.2f}x",
-                    bar_width=20,
+                    bar_width=20
                 )
 
         if show_progress and total > 0:

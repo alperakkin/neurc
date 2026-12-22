@@ -65,7 +65,7 @@ X_slm = train_ids[starts[:, None] + offsets]
 Y_slm = train_ids[starts[:, None] + offsets + 1]
 
 attn_net.train(X_slm, Y_slm, steps=STEPS, loss_fn=Loss.softmax_cross_entropy,
-               log_every=50, use_decay=True, tie_weights=True)
+               log_every=50, use_decay=True, tie_weights=True, simple_ui=True)
 
 
 attn_net.save_model("data/slm")

@@ -255,7 +255,8 @@ class Net:
         loss_fn=Loss.softmax_cross_entropy,
         log_every: int = 1,
         use_decay: bool = False,
-        tie_weights: bool = False
+        tie_weights: bool = False,
+        simple_ui: bool = False,
     ) -> None:
         rng = get_rng()
         if isinstance(train_x, Matrix):
@@ -275,12 +276,17 @@ class Net:
 
         grad = None
         start_time = time.perf_counter()
-        if log_every:
-            _neurc.training_ui_init()
         max_lr = self.optimizer.learning_rate
-        _neurc.print_network(self._ptr, 0, steps, float('inf'), 0)
+        last_loss = float("inf")
+        last_step = 0
+
+        if log_every and not simple_ui:
+            _neurc.training_ui_init()
+            _neurc.print_network(self._ptr, 0, steps, float("inf"), 0)
+
         try:
             for i in range(steps):
+                last_step = i
                 idx = rng.integers(0, n_samples, size=rows_per_batch)
                 x_batch = train_x[idx]
                 y_batch = train_y[idx]
@@ -290,24 +296,46 @@ class Net:
                 if grad is None:
                     grad = Matrix(logit.shape)
                 loss = loss_fn(logit, grad, y_batch.reshape(-1))
+                last_loss = float(loss)
                 self.backward(grad)
 
                 if use_decay is True:
                     new_lr = self._get_cosine_lr(
-                        i, steps, max_lr=max_lr, min_lr=float(max_lr/10))
+                        i, steps, max_lr=max_lr, min_lr=float(max_lr / 10)
+                    )
                     _neurc.set_learning_rate(self._ptr, new_lr)
 
                 if log_every and i % log_every == 0:
-
                     elapsed_time = time.perf_counter() - start_time
-                    _neurc.print_network(self._ptr, i, steps, loss, elapsed_time)
+                    if simple_ui:
+                        cur_lr = float(
+                            self._ptr.contents.optimizer.contents.learning_rate) if self._ptr.contents.optimizer else max_lr
+                        render_progress_bar(
+                            "TRAIN",
+                            i,
+                            steps,
+                            elapsed_time,
+                            extra=f"Loss: {last_loss:.4f} | LR: {cur_lr:.5f}",
+                        )
+                    else:
+                        _neurc.print_network(self._ptr, i, steps, loss, elapsed_time)
 
                 self.step()
 
+            if log_every and simple_ui:
+                render_progress_bar(
+                    "TRAIN",
+                    steps,
+                    steps,
+                    time.perf_counter() - start_time,
+                    extra=f"Loss: {last_loss:.4f}",
+                    done=True,
+                )
+
         except KeyboardInterrupt:
-            print(f"\nTraining stopped at step {i}.")
+            print(f"\nTraining stopped at step {last_step}.")
         finally:
-            if log_every:
+            if log_every and not simple_ui:
                 _neurc.training_ui_finish()
 
     def evaluate(self, test_x: Matrix, test_y: Matrix, metric: str = None, threshold: float = 0.5) -> dict:
