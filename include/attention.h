@@ -68,7 +68,7 @@ typedef struct
 } AttentionLayer;
 
 
-AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len, u_int32_t num_heads, Activations activation);
+AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len, uint32_t num_heads, Activations activation);
 
 void attention_resize_batch(AttentionLayer *attn, uint32_t new_batch_size);
 

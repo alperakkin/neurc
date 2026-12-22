@@ -180,6 +180,7 @@ class Net:
             with open(meta_path, "r") as f:
                 meta = json.load(f)
             if meta.get("tie_weights", False):
+                net._tie_weights = True
                 net.tie_weights()
 
         c_net = ptr.contents

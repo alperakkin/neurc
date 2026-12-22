@@ -6,7 +6,7 @@
 #include "optimizer.h"
 
 typedef struct {
-    u_int32_t dim;
+    uint32_t dim;
     m_float epsilon;
     Matrix *gamma;
     Matrix *beta;

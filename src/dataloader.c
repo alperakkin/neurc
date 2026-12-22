@@ -25,7 +25,7 @@ void shuffle_indices(uint32_t *indices, uint32_t n)
 
 }
 
-DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
+DataLoader *create_dataloader(const char *path,  uint32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
 {
     DataLoader *dl = calloc(1, sizeof(DataLoader));
     NormalizerFunc norm = {
@@ -52,7 +52,7 @@ DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_h
     
     
 
-    u_int32_t *indices = malloc(sizeof(uint32_t) * ms->row_size);
+    uint32_t *indices = malloc(sizeof(uint32_t) * ms->row_size);
     shuffle_indices(indices, ms->row_size);
     Matrix *shuffled_x = mat_create(ms->row_size, x_col_size, NULL);
     Matrix *shuffled_y = mat_create(ms->row_size, y_col_size, NULL);

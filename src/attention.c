@@ -9,7 +9,7 @@
 
 
 
-AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len, u_int32_t num_heads, Activations activation)
+AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len, uint32_t num_heads, Activations activation)
 {
        
     if(embed_dim % num_heads != 0) panic("Attention heads must be a factor of embedding dimension", NEURC_INCORRECT_ARGS);

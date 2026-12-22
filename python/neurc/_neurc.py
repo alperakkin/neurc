@@ -298,7 +298,7 @@ network_tie_weights = _bind("network_tie_weights", None, (CNETWORK_P, CEMBEDDING
 set_learning_rate = _bind("set_learning_rate", None, (CNETWORK_P, M_FLOAT))
 
 # Data Loader Methods
-# DataLoader *create_dataloader(const char *path,  u_int32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
+# DataLoader *create_dataloader(const char *path,  uint32_t label_col, bool one_hot, uint32_t num_classes, m_float x_scale)
 create_dataloader = _bind(
     "create_dataloader", CDATALOADER_P, (CHAR_P, UINT32, BOOL, UINT32, M_FLOAT,))
 

@@ -17,7 +17,7 @@ tokenizer.save(f"data/bpe_tokenizer_{tokenizer.vocab_size}")
 tokenizer.load(f"data/bpe_tokenizer_{tokenizer.vocab_size}")
 
 V = tokenizer.vocab_size
-STEPS = 1
+STEPS = 10000
 
 hp = HyperParameters(
     batch_size=64,

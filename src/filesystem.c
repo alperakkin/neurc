@@ -95,6 +95,53 @@ static void load_dense_params(FILE *fp, DenseLayer *layer)
         panic("Failed to read bias data", NEURC_FILE_ERROR);
     }
 }
+static void save_layernorm_params(FILE *fp, const LayerNorm *ln)
+{
+    fwrite(&ln->gamma->row_size, sizeof(uint32_t), 1, fp);
+    fwrite(&ln->gamma->col_size, sizeof(uint32_t), 1, fp);
+    fwrite(ln->gamma->data, sizeof(m_float), get_size(ln->gamma), fp);
+
+    fwrite(&ln->beta->row_size, sizeof(uint32_t), 1, fp);
+    fwrite(&ln->beta->col_size, sizeof(uint32_t), 1, fp);
+    fwrite(ln->beta->data, sizeof(m_float), get_size(ln->beta), fp);
+}
+
+static void load_layernorm_params(FILE *fp, LayerNorm *ln)
+{
+    uint32_t row_size, col_size;
+
+    // gamma
+    if (fread(&row_size, sizeof(row_size), 1, fp) != 1 ||
+        fread(&col_size, sizeof(col_size), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read layernorm gamma dimensions", NEURC_FILE_ERROR);
+    }
+    if (ln->gamma->row_size != row_size || ln->gamma->col_size != col_size) {
+        fclose(fp);
+        panic("Invalid file format [layernorm gamma mismatch]", NEURC_FILE_ERROR);
+    }
+    size_t g_total = (size_t)row_size * col_size;
+    if (fread(ln->gamma->data, sizeof(m_float), g_total, fp) != g_total) {
+        fclose(fp);
+        panic("Failed to read layernorm gamma data", NEURC_FILE_ERROR);
+    }
+
+    // beta
+    if (fread(&row_size, sizeof(row_size), 1, fp) != 1 ||
+        fread(&col_size, sizeof(col_size), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read layernorm beta dimensions", NEURC_FILE_ERROR);
+    }
+    if (ln->beta->row_size != row_size || ln->beta->col_size != col_size) {
+        fclose(fp);
+        panic("Invalid file format [layernorm beta mismatch]", NEURC_FILE_ERROR);
+    }
+    size_t b_total = (size_t)row_size * col_size;
+    if (fread(ln->beta->data, sizeof(m_float), b_total, fp) != b_total) {
+        fclose(fp);
+        panic("Failed to read layernorm beta data", NEURC_FILE_ERROR);
+    }
+}
 
 void save_model(const char *model_name, Network *network)
 {
@@ -152,6 +199,7 @@ void save_model(const char *model_name, Network *network)
             fwrite(&attn->embed_dim, sizeof(uint32_t), 1, fp);
             fwrite(&attn->seq_len, sizeof(uint32_t), 1, fp);
             fwrite(&attn->num_heads, sizeof(uint32_t), 1, fp);
+            save_layernorm_params(fp, attn->layer_norm);
             save_dense_params(fp, attn->q_proj);
             save_dense_params(fp, attn->k_proj);
             save_dense_params(fp, attn->v_proj);
@@ -163,6 +211,7 @@ void save_model(const char *model_name, Network *network)
             fwrite(&ffn->embed_dim, sizeof(uint32_t), 1, fp);
             fwrite(&ffn->hidden_dim, sizeof(uint32_t), 1, fp);
             fwrite(&ffn->seq_len, sizeof(uint32_t), 1, fp);
+            save_layernorm_params(fp, ffn->layer_norm);
             save_dense_params(fp, ffn->fc1);
             save_dense_params(fp, ffn->fc2);
         } else {
@@ -344,6 +393,7 @@ Network *load_model(const char *model_name)
 
             add_layer(network, (Shape){.embed_dim = embed_dim, .seq_len = seq_len, .num_heads = num_heads}, activation, LAYER_ATTENTION);
             AttentionLayer *attn = network->layers[index]->attention;
+            load_layernorm_params(fp, attn->layer_norm);
             load_dense_params(fp, attn->q_proj);
             load_dense_params(fp, attn->k_proj);
             load_dense_params(fp, attn->v_proj);
@@ -374,6 +424,7 @@ Network *load_model(const char *model_name)
 
             add_layer(network, (Shape){.embed_dim = embed_dim, .hidden_dim = hidden_dim, .seq_len = seq_len}, activation, LAYER_FFN);
             FFNLayer *ffn = network->layers[index]->ffn;
+            load_layernorm_params(fp, ffn->layer_norm);
             load_dense_params(fp, ffn->fc1);
             load_dense_params(fp, ffn->fc2);
         } else {
