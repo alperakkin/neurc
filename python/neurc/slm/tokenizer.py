@@ -5,9 +5,6 @@ import json
 import sys
 import time
 
-with open("examples/SLM/embedding/input.txt", "r") as f:
-    text = f.read()
-
 
 class BPETokenizer:
     def __init__(self, vocab_size: int = 256) -> None:
