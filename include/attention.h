@@ -46,10 +46,7 @@ typedef struct
     Matrix *S_b;          // [T, T]
     Matrix *dP_b;         // [T, T]
     Matrix *dS_b;         // [T, T]
-    Matrix *K_b_T;        // [D, T]
-    Matrix *V_b_T;        // [D, T]
-    Matrix *P_b_T;        // [T, T]
-    Matrix *dS_b_T;       // [T, T]
+
 
     // Multi Head Attention
     uint32_t num_heads;
@@ -62,8 +59,6 @@ typedef struct
     Matrix *dQ_h;
     Matrix *dK_h;
     Matrix *dV_h;
-    Matrix *K_h_T;
-    Matrix *V_h_T;
 
 } AttentionLayer;
 

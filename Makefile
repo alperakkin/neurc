@@ -1,23 +1,32 @@
-OMP = 1
-OMP_NUM_THREADS = 12
-
-
 
 CC        = gcc
-CFLAGS    = -Wall -Wextra -O3 -march=native -ffast-math -Iinclude -MMD -MP -fPIC
-LDFLAGS   =
+
+UNAME_S := $(shell uname -s)
+
+ifeq ($(UNAME_S),Darwin)
+    OPENBLAS_PREFIX := $(shell brew --prefix openblas 2>/dev/null)
+    ifneq ($(OPENBLAS_PREFIX),)
+        export PKG_CONFIG_PATH := $(OPENBLAS_PREFIX)/lib/pkgconfig:$(PKG_CONFIG_PATH)
+    endif
+endif
+
+OPENBLAS_CFLAGS := $(shell pkg-config --cflags openblas 2>/dev/null)
+OPENBLAS_LIBS   := $(shell pkg-config --libs openblas 2>/dev/null)
+
+
+ifeq ($(OPENBLAS_CFLAGS),)
+    ifneq ($(OPENBLAS_PREFIX),)
+        OPENBLAS_CFLAGS := -I$(OPENBLAS_PREFIX)/include
+        OPENBLAS_LIBS   := -L$(OPENBLAS_PREFIX)/lib -lopenblas -Wl,-rpath,$(OPENBLAS_PREFIX)/lib
+    endif
+endif
+
+
+CFLAGS    = -Wall -Wextra -O3 -march=native -ffast-math -Iinclude -MMD -MP -fPIC $(OPENBLAS_CFLAGS)
+LDFLAGS   = $(OPENBLAS_LIBS)
 LDLIBS    = -lm
 
-ifeq ($(OMP),1)
-  ifeq ($(shell uname),Darwin)
-    LIBOMP := $(shell brew --prefix libomp)
-    CFLAGS  += -Xpreprocessor -fopenmp -I$(LIBOMP)/include
-    LDFLAGS += -L$(LIBOMP)/lib -lomp
-  else
-    CFLAGS  += -fopenmp
-    LDFLAGS += -fopenmp
-  endif
-endif
+
 
 DEBUG_FLAGS = -Wall -Wextra -g -O1 -fsanitize=address -fno-omit-frame-pointer -Iinclude -MMD -MP
 
@@ -36,7 +45,7 @@ BIN   = $(BUILD_DIR)/neurc
 all: $(BIN)
 
 $(BIN): $(BUILD_DIR)/main.o $(LIB)
-	$(CC) $(LDFLAGS) $< $(LIB) $(LDLIBS) -o $@
+	$(CC) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 
 $(LIB): $(OBJS)
 	ar rcs $@ $^
@@ -48,11 +57,10 @@ $(BUILD_DIR):
 	mkdir -p $@
 
 run: $(BIN)
-	./$(BIN)
+	OMP_NUM_THREADS=$(OMP_NUM_THREADS) ./$(BIN)
 
-
-debug: CFLAGS  = $(DEBUG_FLAGS)
-debug: LDFLAGS = -fsanitize=address
+debug: CFLAGS  = $(DEBUG_FLAGS) $(OPENBLAS_CFLAGS)
+debug: LDFLAGS = -fsanitize=address $(OPENBLAS_LIBS)
 debug: clean all
 
 debug-run: debug
@@ -66,4 +74,4 @@ clean:
 
 -include $(DEPS)
 
-.PHONY: all run debug debug-run clean
+.PHONY: all run debug debug-run shared clean

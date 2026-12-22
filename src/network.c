@@ -9,6 +9,7 @@
 #include "errors.h"
 #include "optimizer.h"
 #include "feedforward.h"
+#include "utils.h"
 
 #define _POSIX_C_SOURCE 199309L
 #include <time.h>
@@ -81,11 +82,22 @@ static void node_forward(LayerNode *node, const Matrix *input, bool prediction)
 static void node_backward(LayerNode *node, Matrix *gradient, bool skip_input_grad)
 {
     if (node->type == LAYER_DENSE)
+    {
         backward(node->dense, gradient, skip_input_grad);
+        
+    }
+
     else if (node->type == LAYER_ATTENTION)
+    {
         attention_backward(node->attention, gradient, skip_input_grad);
+        
+
+    }
     else if(node->type == LAYER_FFN)
+    {
         ffn_backward(node->ffn, gradient, skip_input_grad);
+        
+    }
 }
 
 static void node_step(LayerNode *node, Optimizer *opt)

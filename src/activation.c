@@ -78,7 +78,7 @@ m_float derive_gelu_func(m_float val)
 
 void softmax_func(Matrix *m)
 {
-    #pragma omp parallel for schedule(static)
+    
     for (uint32_t row=0; row< m->row_size; row++)
     {
         m_float sum_of_row = 0.0;
@@ -113,23 +113,25 @@ void softmax_rows_backward(const Matrix *P, const Matrix *dP, Matrix *dS)
     assert_matrix_is_allocated(dP);
     assert_matrix_is_allocated(dS);
 
-    #pragma omp parallel for schedule(static)
-    for (uint32_t row=0; row< P->row_size; row++)
+    const uint32_t rows = P->row_size;
+    const uint32_t cols = P->col_size;
+
+    for (uint32_t row = 0; row < rows; row++)
     {
-        m_float sum_of_dot = 0.0;
-        uint32_t base  = row * P->col_size;
- 
-        for (uint32_t col=0; col< P->col_size; col++)
-        {
-            m_float dot =  dP->data[base+col] * P->data[base+col];
-            sum_of_dot += dot;
-        }   
+        const uint32_t base = row * cols;
+        const m_float *p_row  = P->data  + base;
+        const m_float *dp_row = dP->data + base;
+        m_float *ds_row       = dS->data + base;
 
-        for (uint32_t col=0; col< P->col_size; col++)
+        m_float sum_of_dot = 0.0f;
+        for (uint32_t col = 0; col < cols; col++)
         {
-            dS->data[base+col] = P->data[base + col] * (dP->data[base + col] - sum_of_dot);
-            
-        }  
+            sum_of_dot += dp_row[col] * p_row[col];
+        }
+
+        for (uint32_t col = 0; col < cols; col++)
+        {
+            ds_row[col] = p_row[col] * (dp_row[col] - sum_of_dot);
+        }
     }
-
 }

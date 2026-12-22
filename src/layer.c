@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <math.h>
+#include <cblas.h>
 
 DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation)
 {
@@ -124,90 +125,48 @@ void destroy_dense_layer(DenseLayer *layer)
 void compute_weights_gradient(const DenseLayer *layer)
 {
 
-    const uint32_t n_in  = layer->input_count;
-    const uint32_t n_out = layer->output_count;
-    const uint32_t batch = layer->batch_size;
-
-    const m_float *X  = layer->stored_input->data;
-    const m_float *D  = layer->delta->data;
 
     if (layer->is_tied) {
-        // tied_dW: [vocab_size, dim] => dTable[o, in] += sum_b delta[b, o] * X[b, in]
-        #pragma omp parallel for schedule(static)
-        for (uint32_t o = 0; o < n_out; o++) {
-            m_float *de_row = layer->tied_dW->data + (uint32_t)o * n_in;
-            for (uint32_t b = 0; b < batch; b++) {
-                const m_float d = D[(uint32_t)b * n_out + o];
-                const m_float *x_row = X + (uint32_t)b * n_in;
-                for (uint32_t in = 0; in < n_in; in++)
-                    de_row[in] += d * x_row[in];
-            }
-        }
+        const int M = (int)layer->output_count; // n_out
+        const int N = (int)layer->input_count;  // n_in
+        const int K = (int)layer->batch_size;   // batch
+        
+        // tied_dW (M x N) += delta^T (M x K) * stored_input (K x N)
+        cblas_sgemm(
+            CblasRowMajor, CblasTrans, CblasNoTrans,
+            M, N, K,
+            1.0f,
+            layer->delta->data, M,         
+            layer->stored_input->data, N,  
+            1.0f,                          
+            layer->tied_dW->data, N
+        );
         return;
     }
     assert_matrix_is_allocated(layer->stored_input);
     assert_matrix_is_allocated(layer->delta);
     assert_matrix_is_allocated(layer->dW);
-    m_float *dW = layer->dW->data;
-
-    #pragma omp parallel for schedule(dynamic, 16)
-    for (uint32_t in = 0; in < n_in; in++) {
-        m_float *dw_row = dW + (uint32_t)in * n_out;
-
-        for (uint32_t o = 0; o < n_out; o++) dw_row[o] = 0;
-
-        for (uint32_t b = 0; b < batch; b++) {
-            const m_float x = X[(uint32_t)b * n_in + in];
-            const m_float *d_row = D + (uint32_t)b * n_out;
-            for (uint32_t o = 0; o < n_out; o++)
-                dw_row[o] += x * d_row[o];
-        }
-    }
+    assert_matrix_is_allocated(layer->dW);
+    // dW (n_in x n_out) = stored_input^T (n_in x batch) * delta (batch x n_out)
+    matmul_at_b(layer->stored_input, layer->delta, layer->dW);
 }
 
 void compute_input_gradient(const DenseLayer *layer)
 {
 
-
-    const uint32_t n_in = layer->input_count;
-    const uint32_t n_out = layer->output_count;
-
-
     if (layer->is_tied) {
-        // dX[b, in] = sum_o delta[b, o] * E[o, in]
-        #pragma omp parallel for schedule(static)
-        for (uint32_t b = 0; b < layer->batch_size; b++) {
-            const m_float *d_row = layer->delta->data + (uint32_t)b * n_out;
-            m_float *dx_row = layer->dX->data + (uint32_t)b * n_in;
-            for (uint32_t in = 0; in < n_in; in++) dx_row[in] = 0.0f;
-            for (uint32_t o = 0; o < n_out; o++) {
-                const m_float d = d_row[o];
-                const m_float *e_row = layer->tied_weights->data + (uint32_t)o * n_in;
-                for (uint32_t in = 0; in < n_in; in++)
-                    dx_row[in] += d * e_row[in];
-            }
+            assert_matrix_is_allocated(layer->tied_weights);
+            // dX (batch x n_in) = delta (batch x n_out) * tied_weights (n_out x n_in)
+            matmul(layer->delta, layer->tied_weights, layer->dX);
+            return;
         }
-        return;
-    }
 
-    assert_matrix_is_allocated(layer->delta);
-    assert_matrix_is_allocated(layer->weights);
-    assert_matrix_is_allocated(layer->dX);
-    assert_matrix_size(layer->weights, layer->input_count, layer->output_count);
-    assert_matrix_size(layer->dX, layer->batch_size, layer->input_count);
-
-    #pragma omp parallel for schedule(static)
-    for (uint32_t b = 0; b < layer->batch_size; b++) {
-        const m_float *d_row = layer->delta->data + (uint32_t)b * n_out;
-        for (uint32_t in = 0; in < n_in; in++) {
-            const m_float *w_row = layer->weights->data + (uint32_t)in * n_out;
-            m_float sum = 0.0;
-            for (uint32_t out = 0; out < n_out; out++)
-                sum += d_row[out] * w_row[out];
-            layer->dX->data[(uint32_t)b * n_in + in] = sum;
-        }
-    }
+        assert_matrix_is_allocated(layer->weights);
+        assert_matrix_size(layer->weights, layer->input_count, layer->output_count);
+        // dX (batch x n_in) = delta (batch x n_out) * weights^T (n_out x n_in)
+        matmul_a_bt(layer->delta, layer->weights, layer->dX);
 }
+
 
 void compute_bias_gradient(const DenseLayer *layer)
 {
@@ -215,18 +174,19 @@ void compute_bias_gradient(const DenseLayer *layer)
     assert_matrix_is_allocated(layer->dB);
     assert_matrix_size(layer->dB, 1, layer->delta->col_size);
 
-    #pragma omp parallel for schedule(static)
-    for (uint32_t col = 0; col < layer->delta->col_size; col++) {
-        m_float sum = 0.0;
-        
-        for (uint32_t row = 0; row < layer->delta->row_size; row++) {
-            sum += get_element(layer->delta,row, col);
-        }
-        
-        set_element(sum, layer->dB, 0, col);
-    }
+    const uint32_t rows = layer->delta->row_size;
+    const uint32_t cols = layer->delta->col_size;
+    m_float *dB = layer->dB->data;
+    const m_float *D = layer->delta->data;
 
-    
+    memset(dB, 0, cols * sizeof(m_float));
+
+    for (uint32_t row = 0; row < rows; row++) {
+        const m_float *d_row = D + (uint32_t)row * cols;
+        for (uint32_t col = 0; col < cols; col++) {
+            dB[col] += d_row[col];
+        }
+    }
 }
 
 void forward(DenseLayer *layer, const Matrix *input, bool prediction)
@@ -251,7 +211,7 @@ void forward(DenseLayer *layer, const Matrix *input, bool prediction)
         const uint32_t batch = layer->batch_size;
         const uint32_t n_in  = layer->input_count;
         const uint32_t n_out = layer->output_count;
-        #pragma omp parallel for schedule(static)
+        
         for (uint32_t b = 0; b < batch; b++) {
             const m_float *x_row = layer->stored_input->data + (uint32_t)b * n_in;
             m_float *out_row = layer->pre_activation->data + (uint32_t)b * n_out;
@@ -280,9 +240,9 @@ void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad)
     assert_matrix_is_allocated(gradient);
     assert_matrix_size(gradient, layer->batch_size, layer->output_count);
    
-    if (layer->activation == SOFTMAX)
+
+    if (layer->activation == SOFTMAX || layer->activation == LINEAR)
     {
-        
         mat_copy(gradient, layer->delta);
     }
     else
@@ -291,6 +251,7 @@ void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad)
         map(layer->delta, layer->derivative_function);
         hadamard(layer->delta, gradient);
     }
+
 
     compute_weights_gradient(layer);
     compute_bias_gradient(layer);

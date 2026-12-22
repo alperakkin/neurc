@@ -31,10 +31,6 @@ AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len, uin
     attention->S_b = mat_create(seq_len, seq_len, NULL);
     attention->dS_b = mat_create(seq_len, seq_len, NULL);
     attention->dP_b = mat_create(seq_len, seq_len, NULL);
-    attention->P_b_T = mat_create(seq_len, seq_len, NULL);
-    attention->dS_b_T = mat_create(seq_len, seq_len, NULL);
-    attention->K_b_T = mat_create(embed_dim, seq_len, NULL);
-    attention->V_b_T = mat_create(embed_dim, seq_len, NULL);
     attention->Q_b = mat_create(seq_len, embed_dim, NULL);
     attention->K_b = mat_create(seq_len, embed_dim, NULL);
     attention->V_b = mat_create(seq_len, embed_dim, NULL);
@@ -52,8 +48,7 @@ AttentionLayer *create_attention_layer(uint32_t embed_dim, uint32_t seq_len, uin
     attention->dQ_h = mat_create(seq_len, head_dim, NULL);
     attention->dK_h = mat_create(seq_len, head_dim, NULL);
     attention->dV_h = mat_create(seq_len, head_dim, NULL);
-    attention->K_h_T = mat_create(head_dim, seq_len, NULL);
-    attention->V_h_T = mat_create(head_dim, seq_len, NULL);
+
     
     attention->layer_norm = create_layernorm(embed_dim, 1e-5f);
 
@@ -115,8 +110,7 @@ void attention_forward(AttentionLayer *attn, const Matrix *input, bool predictio
                 memcpy(attn->K_h->data + t * attn->head_dim, attn->K_b->data + (t * attn->embed_dim + col_start), attn->head_dim * sizeof(m_float));
                 memcpy(attn->V_h->data + t * attn->head_dim, attn->V_b->data + (t * attn->embed_dim + col_start), attn->head_dim * sizeof(m_float));
             }
-            transpose(attn->K_h, attn->K_h_T);
-            matmul(attn->Q_h, attn->K_h_T, attn->S_b);
+            matmul_a_bt(attn->Q_h, attn->K_h, attn->S_b);
             mat_multiply_scalar(attn->S_b, attn->scale);
             mat_mask_causal(attn->S_b);
             softmax_func(attn->S_b);
@@ -165,15 +159,13 @@ void attention_backward(AttentionLayer *attn, Matrix *gradient, bool skip_input_
             mat_slice_rows(attn->P_all, attn->P_b, (b * attn->num_heads + h) * attn->seq_len, attn->seq_len);
 
 
-            transpose(attn->V_h, attn->V_h_T);
-            matmul(attn->dO_h, attn->V_h_T, attn->dP_b);
-            transpose(attn->P_b, attn->P_b_T);
-            matmul(attn->P_b_T, attn->dO_h, attn->dV_h);
+        
+            matmul_a_bt(attn->dO_h, attn->V_h, attn->dP_b);
+            matmul_at_b(attn->P_b, attn->dO_h, attn->dV_h);
             softmax_rows_backward(attn->P_b, attn->dP_b, attn->dS_b);
             mat_multiply_scalar(attn->dS_b, attn->scale);
             matmul(attn->dS_b, attn->K_h, attn->dQ_h);
-            transpose(attn->dS_b, attn->dS_b_T);
-            matmul(attn->dS_b_T, attn->Q_h, attn->dK_h);
+            matmul_at_b(attn->dS_b, attn->Q_h, attn->dK_h);
 
             for (uint32_t t = 0; t < attn->seq_len; t++)
             {       
@@ -216,10 +208,6 @@ void destroy_attention_layer(AttentionLayer *attn)
     mat_destroy(attn->dS_b);
     mat_destroy(attn->dP_b);
     mat_destroy(attn->S_b);
-    mat_destroy(attn->P_b_T);
-    mat_destroy(attn->dS_b_T);
-    mat_destroy(attn->K_b_T);
-    mat_destroy(attn->V_b_T);
     mat_destroy(attn->P_all);
     mat_destroy(attn->O_all);
     mat_destroy(attn->dQ_all);
@@ -243,8 +231,7 @@ void destroy_attention_layer(AttentionLayer *attn)
     mat_destroy(attn->dQ_h);
     mat_destroy(attn->dK_h);
     mat_destroy(attn->dV_h);
-    mat_destroy(attn->K_h_T);
-    mat_destroy(attn->V_h_T);
+
     destroy_layernorm(attn->layer_norm);
     free(attn);
 

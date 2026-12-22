@@ -1,3 +1,5 @@
+import time
+import os
 from neurc.matrix import Matrix
 import numpy as np
 from neurc.network import Net, Activations, LayerType, Shape, HyperParameters
@@ -13,15 +15,15 @@ with open("examples/SLM/embedding/input.txt", "r") as f:
 
 tokenizer = BPETokenizer(vocab_size=512)
 
-tokenizer.train(text)
-tokenizer.save(f"data/bpe_tokenizer")
+# tokenizer.train(text)
+# tokenizer.save(f"data/bpe_tokenizer")
 tokenizer.load(f"data/bpe_tokenizer")
 
 V = tokenizer.vocab_size
-STEPS = 1
+STEPS = 5000
 
 hp = HyperParameters(
-    batch_size=64,
+    batch_size=32,
     vocab_size=V,
     context_len=128,
     embed_dim=128,
@@ -29,7 +31,7 @@ hp = HyperParameters(
     temperature=0.7,
     top_k=10,
     rep_penalty=1.0,
-    number_of_threads=3,
+    number_of_threads=4,
     seed=0,
     attention_heads=4
 )
@@ -64,8 +66,9 @@ starts = np.arange(len(train_ids) - hp.context_len - 1)
 X_slm = train_ids[starts[:, None] + offsets]
 Y_slm = train_ids[starts[:, None] + offsets + 1]
 
+
 attn_net.train(X_slm, Y_slm, steps=STEPS, loss_fn=Loss.softmax_cross_entropy,
-               log_every=50, use_decay=True, tie_weights=True, simple_ui=True)
+               log_every=10, use_decay=True, tie_weights=True, simple_ui=True)
 
 
 attn_net.save_model("data/slm")

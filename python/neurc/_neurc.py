@@ -111,10 +111,6 @@ class CAttentionLayer(Structure):
         ("S_b", CMATRIX_P),
         ("dP_b", CMATRIX_P),
         ("dS_b", CMATRIX_P),
-        ("K_b_T", CMATRIX_P),
-        ("V_b_T", CMATRIX_P),
-        ("P_b_T", CMATRIX_P),
-        ("dS_b_T", CMATRIX_P),
         ("num_heads", UINT32),
         ("head_dim", UINT32),
         ("Q_h", CMATRIX_P),
@@ -125,8 +121,7 @@ class CAttentionLayer(Structure):
         ("dQ_h", CMATRIX_P),
         ("dK_h", CMATRIX_P),
         ("dV_h", CMATRIX_P),
-        ("K_h_T", CMATRIX_P),
-        ("V_h_T", CMATRIX_P)
+
     ]
 
 

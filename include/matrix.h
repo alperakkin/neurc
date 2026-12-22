@@ -41,6 +41,8 @@ void mat_add_scalar(Matrix *a,  m_float s);
 void mat_sub_scalar(Matrix *a,  m_float s);
 void mat_multiply_scalar(Matrix *a,  m_float s);
 void hadamard(Matrix *a, const Matrix *b);
+void matmul_at_b(const Matrix *a, const Matrix *b, Matrix *result);
+void matmul_a_bt(const Matrix *a, const Matrix *b, Matrix *result);
 void matmul(const Matrix *a, const Matrix *b, Matrix *result);
 void transpose(const Matrix *a, Matrix *result);
 void map(Matrix *m, m_float (*func)(m_float));

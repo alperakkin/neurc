@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <cblas.h>
 #include "errors.h"
-
 #include "matrix.h"
 
 
@@ -202,6 +202,54 @@ void hadamard(Matrix *a, const Matrix *b)
 }
 
 
+void matmul_at_b(const Matrix *a, const Matrix *b, Matrix *result)
+{
+    assert_matrix_is_allocated(a);
+    assert_matrix_is_allocated(b);
+    assert_matrix_is_allocated(result);
+
+    const int K = (int)a->row_size;
+    const int M = (int)a->col_size;
+    const int N = (int)b->col_size;
+
+    assert_shape(b->row_size, (uint32_t)K);
+    assert_matrix_size(result, (uint32_t)M, (uint32_t)N);
+
+    cblas_sgemm(
+        CblasRowMajor, CblasTrans, CblasNoTrans,
+        M, N, K,
+        1.0f,
+        a->data, M,  
+        b->data, N, 
+        0.0f,
+        result->data, N
+    );
+}
+
+void matmul_a_bt(const Matrix *a, const Matrix *b, Matrix *result)
+{
+    assert_matrix_is_allocated(a);
+    assert_matrix_is_allocated(b);
+    assert_matrix_is_allocated(result);
+
+    const int M = (int)a->row_size;
+    const int K = (int)a->col_size;
+    const int N = (int)b->row_size;
+
+    assert_shape(b->col_size , (uint32_t)K);
+    assert_matrix_size(result, (uint32_t)M, (uint32_t)N);
+
+    cblas_sgemm(
+        CblasRowMajor, CblasNoTrans, CblasTrans,
+        M, N, K,
+        1.0f,
+        a->data, K,  
+        b->data, K,  
+        0.0f,
+        result->data, N
+    );
+}
+
 void matmul(const Matrix *a, const Matrix *b, Matrix *result)
 {
     assert_matrix_is_allocated(a);
@@ -210,23 +258,20 @@ void matmul(const Matrix *a, const Matrix *b, Matrix *result)
     assert_matmul_shapes(a, b);
     assert_matrix_size(result, a->row_size, b->col_size);
 
-    const uint32_t n = a->row_size;
-    const uint32_t k_dim = a->col_size;
-    const uint32_t m = b->col_size;
+    const int M = (int)a->row_size;
+    const int K = (int)a->col_size;
+    const int N = (int)b->col_size;
 
-    memset(result->data, 0, sizeof(m_float) * (uint32_t)n * m);
-    #pragma omp parallel for schedule(static)
-    for (uint32_t i = 0; i < n; i++)
-    {
-        m_float *r_row = result->data + (uint32_t)i * m;
-        for (uint32_t k = 0; k < k_dim; k++)
-        {
-            const m_float a_ik = a->data[(uint32_t)i * k_dim + k];
-            const m_float *b_row = b->data + (uint32_t)k * m;
-            for (uint32_t j = 0; j < m; j++)
-                r_row[j] += a_ik * b_row[j];
-        }
-    }
+    
+    cblas_sgemm(
+        CblasRowMajor, CblasNoTrans, CblasNoTrans,
+        M, N, K,
+        1.0f,
+        a->data, K,
+        b->data, N,
+        0.0f,
+        result->data, N
+    );
 }
 
 void transpose(const Matrix *a, Matrix *result)
@@ -235,7 +280,7 @@ void transpose(const Matrix *a, Matrix *result)
     assert_matrix_is_allocated(result);
     assert_matrix_size(a, result->col_size, result->row_size);
 
-    #pragma omp parallel for schedule(static)
+    
     for(uint32_t row=0; row<a->row_size; row++)
     {
         for(uint32_t col=0; col<a->col_size; col++)
