@@ -1,10 +1,12 @@
-
-from collections import Counter
+from collections import Counter, defaultdict
 import numpy as np
 import json
+import re
 import time
 from ..utils import render_progress_bar
 from pathlib import Path
+
+_PRE_TOKEN_RE = re.compile(r"\s?\S+|\s+")
 
 
 class BPETokenizer:
@@ -15,10 +17,10 @@ class BPETokenizer:
         self.vocab_size = vocab_size
         self.vocab = {i: bytes([i]) for i in range(256)}
 
-    def _get_stats(self, ids: list) -> dict:
-        return Counter(zip(ids, ids[1:]))
+    def _pretokenize(self, text: str) -> list[str]:
+        return _PRE_TOKEN_RE.findall(text)
 
-    def _merge(self, ids: list, pair: list, new_id: int) -> list:
+    def _merge(self, ids: list | tuple, pair: tuple, new_id: int) -> list:
         merged = []
         i = 0
         n = len(ids)
@@ -45,78 +47,116 @@ class BPETokenizer:
         )
 
     def train(self, text: str, log_every: int = 1) -> None:
-        ids = list(text.encode("utf-8"))
-        start_len = len(ids)
-        num_merges = self.vocab_size - 256
         t0 = time.perf_counter()
+        chunks = self._pretokenize(text)
+        word_freqs = Counter(tuple(c.encode("utf-8")) for c in chunks)
+
+        start_len = sum(len(w) * f for w, f in word_freqs.items())
+        cur_len = start_len
+        num_merges = self.vocab_size - 256
+
+        stats = defaultdict(int)
+        pair_to_words = defaultdict(set)
+
+        for word, freq in word_freqs.items():
+            for j in range(len(word) - 1):
+                pair = (word[j], word[j + 1])
+                stats[pair] += freq
+                pair_to_words[pair].add(word)
 
         for i in range(num_merges):
-            stats = self._get_stats(ids)
             if not stats:
                 break
             best_pair = max(stats, key=stats.get)
+            if stats[best_pair] <= 0:
+                break
+
             new_id = 256 + i
-            ids = self._merge(ids, best_pair, new_id)
             self.merges[best_pair] = new_id
             self.vocab[new_id] = self.vocab[best_pair[0]] + self.vocab[best_pair[1]]
+
+            affected_words = list(pair_to_words.pop(best_pair, ()))
+            for old_word in affected_words:
+                freq = word_freqs.pop(old_word, 0)
+                if freq == 0:
+                    continue
+
+                for j in range(len(old_word) - 1):
+                    p = (old_word[j], old_word[j + 1])
+                    stats[p] -= freq
+                    if stats[p] <= 0:
+                        stats.pop(p, None)
+                    if p != best_pair:
+                        pair_to_words[p].discard(old_word)
+
+                new_word = tuple(self._merge(old_word, best_pair, new_id))
+                cur_len -= (len(old_word) - len(new_word)) * freq
+                word_freqs[new_word] += freq
+
+                for j in range(len(new_word) - 1):
+                    p = (new_word[j], new_word[j + 1])
+                    stats[p] += freq
+                    pair_to_words[p].add(new_word)
 
             step = i + 1
             if step % log_every == 0 or step == num_merges:
                 self._render_bpe_dashboard(
-                    step, num_merges, start_len, len(ids),
+                    step, num_merges, start_len, cur_len,
                     new_id, self.vocab[new_id], time.perf_counter() - t0
                 )
         print()
 
-    def encode(self, text: str, log_every: int = 1, show_progress: bool = True) -> np.ndarray:
-        ids = list(text.encode("utf-8"))
-        start_len = len(ids)
-        total = len(self.merges)
+    def _encode_chunk(self, chunk_bytes: bytes) -> list[int]:
+        ids = list(chunk_bytes)
+        while len(ids) >= 2:
+            pairs = set(zip(ids, ids[1:]))
+            pair = min(pairs, key=lambda p: self.merges.get(p, float("inf")))
+            if pair not in self.merges:
+                break
+            ids = self._merge(ids, pair, self.merges[pair])
+        return ids
+
+    def encode(self, text: str, log_every: int = 1000, show_progress: bool = True) -> np.ndarray:
         t0 = time.perf_counter()
-        step = 0
+        chunks = self._pretokenize(text)
+        total = len(chunks)
+        start_len = 0
+        cache = {}
+        out_ids = []
 
         if show_progress and total == 0:
             render_progress_bar("BPE ENCODE", 0, 0, time.perf_counter() - t0, done=True)
 
-        while len(ids) >= 2:
-            stats = self._get_stats(ids)
-            pair = min(stats, key=lambda p: self.merges.get(p, float("inf")))
-            if pair not in self.merges:
-                break
-            new_id = self.merges[pair]
-            ids = self._merge(ids, pair, new_id)
-            step += 1
+        for i, chunk in enumerate(chunks, start=1):
+            cached = cache.get(chunk)
+            if cached is None:
+                chunk_bytes = chunk.encode("utf-8")
+                cached = self._encode_chunk(chunk_bytes)
+                cache[chunk] = cached
+                if show_progress:
+                    start_len += len(chunk_bytes)
+            elif show_progress:
+                start_len += len(chunk.encode("utf-8"))
 
-            if show_progress and (step % log_every == 0 or step == total):
+            out_ids.extend(cached)
+
+            if show_progress and (i % log_every == 0 or i == total):
                 elapsed = time.perf_counter() - t0
-                ratio = start_len / len(ids) if len(ids) > 0 else 1.0
+                ratio = start_len / len(out_ids) if out_ids else 1.0
                 render_progress_bar(
                     "BPE ENCODE",
-                    step,
+                    i,
                     total,
                     elapsed,
-                    extra=f"ID:{new_id:<4} {ratio:.2f}x",
-                    bar_width=20
+                    extra=f"Cache:{len(cache)} {ratio:.2f}x",
+                    bar_width=20,
+                    done=(i == total),
                 )
 
-        if show_progress and total > 0:
-            ratio = start_len / len(ids) if len(ids) > 0 else 1.0
-            render_progress_bar(
-                "BPE ENCODE",
-                total,
-                total,
-                time.perf_counter() - t0,
-                extra=f"Len:{len(ids)} ({ratio:.2f}x)",
-                bar_width=20,
-                done=True,
-            )
-
-        return np.array(ids, dtype=np.uint32)
+        return np.array(out_ids, dtype=np.uint32)
 
     def decode(self, ids: list) -> str:
-        byte_arr = []
-        for i in ids:
-            byte_arr.append(self.vocab[int(i)])
+        byte_arr = [self.vocab[int(i)] for i in ids]
         return b"".join(byte_arr).decode("utf-8", errors="replace")
 
     def save(self, path: str, log_every: int = 10) -> None:
