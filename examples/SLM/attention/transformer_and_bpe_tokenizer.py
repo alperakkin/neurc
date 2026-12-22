@@ -75,8 +75,8 @@ loaded = Net.load_model("data/slm")
 
 def generate(network: Net, tokenizer: BPETokenizer, prompt: str, max_new_tokens: int = hp.max_new_tokens, temperature: float = hp.temperature, top_k: int = hp.top_k, rep_penalty: float = hp.rep_penalty) -> str:
     rng = get_rng()
-    prompt_ids = list(tokenizer.encode(prompt))
-    pad_id = int(tokenizer.encode("\n")[0])
+    prompt_ids = list(tokenizer.encode(prompt, show_progress=False))
+    pad_id = int(tokenizer.encode("\n", show_progress=False)[0])
 
     if len(prompt_ids) < network.hyper_parameters.context_len:
         context = [pad_id] * (network.hyper_parameters.context_len - len(prompt_ids)) + prompt_ids

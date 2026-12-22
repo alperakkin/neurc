@@ -38,15 +38,16 @@ def render_progress_bar(
     filled = int(progress * bar_width)
     bar = "█" * filled + "░" * (bar_width - filled)
 
+    cols = shutil.get_terminal_size((120, 20)).columns
+
     if done:
         tail = f" | {extra}" if extra else ""
         line = f"[{label}] [{bar}] 100.0% ({step}/{total}) | Time: {elapsed:5.2f}s{tail}"
-        sys.stdout.write(f"\r\033[2K{line}\n")
+        sys.stdout.write(f"\r{line.ljust(cols - 1)}\n")
     else:
         eta = (elapsed / step) * (total - step) if step > 0 else 0.0
         tail = f" | {extra}" if extra else f" | ETA: {eta:4.1f}s"
         line = f"[{label}] [{bar}] {progress*100:5.1f}% ({step}/{total}) | Time: {elapsed:5.2f}s{tail}"
-        cols = shutil.get_terminal_size((120, 20)).columns
-        sys.stdout.write(f"\r\033[2K{line[:cols - 1]}")
+        sys.stdout.write(f"\r{line[:cols - 1].ljust(cols - 1)}")
 
     sys.stdout.flush()

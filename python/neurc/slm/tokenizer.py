@@ -68,7 +68,7 @@ class BPETokenizer:
                 )
         print()
 
-    def encode(self, text: str, log_every: int = 10, show_progress: bool = True) -> np.ndarray:
+    def encode(self, text: str, log_every: int = 1, show_progress: bool = True) -> np.ndarray:
         ids = list(text.encode("utf-8"))
         start_len = len(ids)
         total = len(self.merges)
