@@ -3,7 +3,7 @@ from .matrix import Matrix
 from .optimizers import Optimizer, Activations
 from .embedding import Embedding
 from .loss import Loss
-from .utils import get_rng, set_num_threads, seed
+from .utils import get_rng, set_num_threads, seed, render_progress_bar
 from enum import IntEnum
 from dataclasses import dataclass
 import time
@@ -51,13 +51,15 @@ class Net:
         self._layers = []
         self._batch_size = 0
         self._optimizer = None
-        self._embedding = embedding
+
         self.hyper_parameters = hyper_parameters or HyperParameters()
         self._tie_weights = False
         set_num_threads(self.hyper_parameters.number_of_threads)
         seed(self.hyper_parameters.seed)
         self.__init__layers(layers)
-        if embedding is not None:
+        self._embedding = embedding
+        if self._embedding is not None:
+            _neurc.set_embedding(self._ptr, embedding._ptr)
             self.needs_input_grad = True
 
         if self._embedding is not None and self.hyper_parameters.context_len is not None:
@@ -142,20 +144,24 @@ class Net:
 
     @classmethod
     def load_model(cls, path: str) -> "Net":
+        t0 = time.perf_counter()
+
         p = Path(path)
 
         model_path = str(p / "model").encode("utf-8")
-        hyper_path = p / f"hyperparams.neurc"
+        hyper_path = p / "hyperparams.neurc"
+        render_progress_bar(f"Model: {path}", 1, 3, time.perf_counter() - t0, extra="Loading weights...")
         ptr = _neurc.load_model(model_path)
         if not ptr:
             raise FileNotFoundError(path)
 
         net = cls.__new__(cls)
         net._ptr = ptr
-
         net._layers = []
         net._optimizer = None
+        net._tie_weights = False
 
+        render_progress_bar(f"Model: {path}", 2, 3, time.perf_counter() - t0, extra="Loading hyper parameters...")
         if hyper_path.exists():
             with open(hyper_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -163,30 +169,18 @@ class Net:
         else:
             net.hyper_parameters = HyperParameters()
 
-        emb_path = p / "embedding.npy"
-        if emb_path.exists():
-            emb_arr = np.load(emb_path)
-            vocab_size, dim = emb_arr.shape
-            context_len = net.hyper_parameters.context_len
-            emb = Embedding(vocab_size, dim, context_len)
-            emb.weights = emb_arr
-            net._embedding = emb
-            net.needs_input_grad = True
-        else:
-            net._embedding = None
-
-        meta_path = p / "meta.json"
-        if meta_path.exists():
-            with open(meta_path, "r") as f:
-                meta = json.load(f)
-            if meta.get("tie_weights", False):
-                net._tie_weights = True
-                net.tie_weights()
-
         c_net = ptr.contents
         net._batch_size = c_net.batch_size
 
+        if c_net.embedding:
+            net._embedding = Embedding._from_ptr(c_net.embedding, owns=False)
+            net.needs_input_grad = True
+        else:
+            net._embedding = None
+        render_progress_bar(f"Model: {path}", 3, 3, time.perf_counter() - t0, extra="Loading weights...")
+
         for i in range(c_net.length):
+            render_progress_bar(f"Model: {path}", i, c_net.length, time.perf_counter() - t0, extra="Loading layers...")
             node = c_net.layers[i].contents
             l_type = LayerType(node.type)
 
@@ -197,6 +191,8 @@ class Net:
                     'activation': Activations(l.activation),
                     'type': l_type
                 })
+                if getattr(l, "is_tied", False):
+                    net._tie_weights = True
             elif l_type == LayerType.ATTENTION:
                 l = node.attention.contents
                 net._layers.append({
@@ -211,22 +207,21 @@ class Net:
                     'activation': Activations(l.activation),
                     'type': l_type
                 })
+        render_progress_bar(f"Model: {path}", c_net.length+3, c_net.length+3,
+                            time.perf_counter() - t0, extra="Model Loaded!")
         return net
 
     def save_model(self, path: str) -> None:
+        t0 = time.perf_counter()
         p = Path(path)
         p.mkdir(exist_ok=True, parents=True)
         model_path = str(p / "model").encode("utf-8")
-        hyper_path = p / f"hyperparams.neurc"
+        hyper_path = p / "hyperparams.neurc"
+        render_progress_bar(f"Model: {path}", 1, 2, time.perf_counter() - t0, extra="Writing weights...")
         _neurc.save_model(model_path, self._ptr)
         with open(hyper_path, "w", encoding="utf-8") as f:
             f.write(json.dumps(asdict(self.hyper_parameters)))
-        if self._embedding is not None:
-            emb_path = p / "embedding.npy"
-            np.save(emb_path, self._embedding.weights)
-        meta_path = p / "meta.json"
-        with open(meta_path, "w") as f:
-            json.dump({"tie_weights": self._tie_weights}, f)
+        render_progress_bar(f"Model: {path}", 2, 2, time.perf_counter() - t0, extra=f"Saved!", done=True)
 
     def forward(self, inp: Matrix) -> Matrix:
         if self._embedding:
@@ -283,6 +278,7 @@ class Net:
         if log_every:
             _neurc.training_ui_init()
         max_lr = self.optimizer.learning_rate
+        _neurc.print_network(self._ptr, 0, steps, float('inf'), 0)
         try:
             for i in range(steps):
                 idx = rng.integers(0, n_samples, size=rows_per_batch)

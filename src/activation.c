@@ -40,6 +40,7 @@ m_float linear_func(m_float val)
 
 m_float derive_linear(m_float val)
 {
+    (void)val;
     return 1.0;
 }
 

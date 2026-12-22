@@ -123,7 +123,7 @@ void layernorm_backward(LayerNorm *layer_norm, Matrix *dOut)
             m_float dx_hat = dOut->data[row*layer_norm->dim + d] * layer_norm->gamma->data[d];
             
             layer_norm->dX->data[row*layer_norm->dim + d] =\
-            (layer_norm->inv_std->data[row] / (m_float)layer_norm->dim) *\ 
+            (layer_norm->inv_std->data[row] / (m_float)layer_norm->dim) *\
             (layer_norm->dim * dx_hat - sum_dx_hat - layer_norm->norm_out->data[row*layer_norm->dim + d]*sum_dx_hat_xhat);
 
         }

@@ -4,6 +4,7 @@ import numpy as np
 import json
 import sys
 import time
+from ..utils import render_progress_bar
 
 
 class BPETokenizer:
@@ -33,22 +34,15 @@ class BPETokenizer:
 
     def _render_bpe_dashboard(self, step: int, total: int, start_len: int, cur_len: int,
                               new_id: int, token_bytes: bytes, elapsed: float) -> None:
-        progress = step / total if total > 0 else 1.0
-        bar_width = 30
-        filled = int(progress * bar_width)
-        bar = "█" * filled + "░" * (bar_width - filled)
-
         ratio = start_len / cur_len if cur_len > 0 else 1.0
         eta = (elapsed / step) * (total - step) if step > 0 else 0.0
-        tok_preview = repr(token_bytes.decode("utf-8", errors="replace"))
+        tok_preview = repr(token_bytes.decode("utf-8", errors="replace"))[:10]
 
-        sys.stdout.write(
-            f"\r[BPE] [{bar}] {progress*100:5.1f}% ({step}/{total}) | "
-            f"ID: {new_id:<4} {tok_preview:<12} | "
-            f"Len: {cur_len:<7} ({ratio:.2f}x) | "
-            f"ETA: {eta:5.1f}s   "
+        render_progress_bar(
+            "BPE TRAIN", step, total, elapsed,
+            extra=f"ID:{new_id:<4} {tok_preview:<10} {ratio:.2f}x ETA:{eta:4.1f}s",
+            bar_width=20,
         )
-        sys.stdout.flush()
 
     def train(self, text: str, log_every: int = 1) -> None:
         ids = list(text.encode("utf-8"))
@@ -91,23 +85,52 @@ class BPETokenizer:
             byte_arr.append(self.vocab[int(i)])
         return b"".join(byte_arr).decode("utf-8", errors="replace")
 
-    def save(self, path: str) -> None:
-        tokenizer = {'vocab_size': self.vocab_size}
+    def save(self, path: str, log_every: int = 10) -> None:
+        t0 = time.perf_counter()
+        items = list(self.merges.items())
+        total = len(items)
         json_list = []
-        for k, v in self.merges.items():
-            json_list.append([list(k), v])
-        tokenizer.update({'merges': json_list})
-        with open(f"{path}.json", "w", encoding="utf-8") as f:
-            f.write(json.dumps(tokenizer))
 
-    def load(self, path: str) -> None:
+        if total == 0:
+            render_progress_bar("BPE SAVE", 0, 0, time.perf_counter() - t0)
+        else:
+            for i, (k, v) in enumerate(items, start=1):
+                json_list.append([list(k), v])
+                if i % log_every == 0 or i == total:
+                    render_progress_bar("BPE SAVE", i, total, time.perf_counter() - t0)
+
+        with open(f"{path}.json", "w", encoding="utf-8") as f:
+            json.dump({'vocab_size': self.vocab_size, 'merges': json_list}, f)
+
+        render_progress_bar(
+            "BPE SAVE", total, total, time.perf_counter() - t0,
+            extra=f"Saved: {path}.json", done=True
+        )
+
+    def load(self, path: str, log_every: int = 10) -> None:
+        t0 = time.perf_counter()
         with open(f"{path}.json", "r", encoding="utf-8") as f:
-            data = json.loads(f.read())
+            data = json.load(f)
+
         self.merges = {}
         self.vocab = {i: bytes([i]) for i in range(256)}
         self.vocab_size = data['vocab_size']
-        for items in data['merges']:
-            a, b = items[0]
-            new_id = items[1]
-            self.merges[(a, b)] = new_id
-            self.vocab[new_id] = self.vocab[a] + self.vocab[b]
+
+        merges = data['merges']
+        total = len(merges)
+
+        if total == 0:
+            render_progress_bar("BPE LOAD", 0, 0, time.perf_counter() - t0)
+        else:
+            for i, item in enumerate(merges, start=1):
+                a, b = item[0]
+                new_id = item[1]
+                self.merges[(a, b)] = new_id
+                self.vocab[new_id] = self.vocab[a] + self.vocab[b]
+                if i % log_every == 0 or i == total:
+                    render_progress_bar("BPE LOAD", i, total, time.perf_counter() - t0)
+
+        render_progress_bar(
+            "BPE LOAD", total, total, time.perf_counter() - t0,
+            extra=f"Loaded: {path}.json", done=True
+        )

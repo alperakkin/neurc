@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include "errors.h"
 
-void panic(const char* function_name, ErrorTypes err)
+noreturn void panic(const char* function_name, ErrorTypes err)
 {
     fprintf(stderr, "\033[31m\n");
     fprintf(stderr, "Error ["); 

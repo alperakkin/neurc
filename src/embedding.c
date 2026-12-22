@@ -77,7 +77,7 @@ Matrix *embedding_forward(Embedding *embed, const uint32_t *ids, uint32_t batch_
     }
     memcpy(embed->ids, ids, count * sizeof(uint32_t));
     embed->id_count = count;
-    uint32_t out_cols = context_len * embed->dim;
+    
     
     if(embed->output == NULL || (embed->output->row_size != count || embed->output->col_size != embed->dim))
     {

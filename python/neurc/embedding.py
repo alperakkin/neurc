@@ -41,10 +41,13 @@ class Embedding:
     def __str__(self):
         return f"Embedding(vocab_size={self._vocab_size}, dim={self._dim})"
 
+    @classmethod
+    def _from_ptr(cls, ptr, owns: bool = False) -> "Embedding":
+        obj = cls.__new__(cls)
+        obj._ptr = ptr
+        obj._owns = owns
+        obj._vocab_size = ptr.contents.vocab_size
+        obj._dim = ptr.contents.dim
+        obj.context_len = ptr.contents.context_len
+        return obj
     __repr__ = __str__
-
-    def __del__(self):
-        ptr = getattr(self, "_ptr", None)
-        if ptr:
-            _neurc.destroy_embedding(ptr)
-            self._ptr = None

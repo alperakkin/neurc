@@ -45,6 +45,7 @@ static void load_dense_params(FILE *fp, DenseLayer *layer)
         fclose(fp);
         panic("Failed to read layer is_tied", NEURC_FILE_ERROR);
     }
+    layer->is_tied = (is_tied != 0);
 
     uint32_t row_size;
     uint32_t col_size;
@@ -143,6 +144,96 @@ static void load_layernorm_params(FILE *fp, LayerNorm *ln)
     }
 }
 
+
+static void save_embedding_params(FILE *fp, const Embedding *embed)
+{
+    uint32_t has_embed = (embed != NULL) ? 1u : 0u;
+    fwrite(&has_embed, sizeof(uint32_t), 1, fp);
+
+    if (!has_embed) {
+        return;
+    }
+
+    fwrite(&embed->vocab_size, sizeof(uint32_t), 1, fp);
+    fwrite(&embed->dim, sizeof(uint32_t), 1, fp);
+    fwrite(&embed->context_len, sizeof(uint32_t), 1, fp);
+
+    // Token embedding: table
+    fwrite(&embed->table->row_size, sizeof(uint32_t), 1, fp);
+    fwrite(&embed->table->col_size, sizeof(uint32_t), 1, fp);
+    size_t t_size = get_size(embed->table);
+    fwrite(embed->table->data, sizeof(m_float), t_size, fp);
+
+    // Positional embedding: pos_table
+    fwrite(&embed->pos_table->row_size, sizeof(uint32_t), 1, fp);
+    fwrite(&embed->pos_table->col_size, sizeof(uint32_t), 1, fp);
+    size_t p_size = get_size(embed->pos_table);
+    fwrite(embed->pos_table->data, sizeof(m_float), p_size, fp);
+}
+
+static Embedding *load_embedding_params(FILE *fp)
+{
+    uint32_t has_embed = 0;
+    if (fread(&has_embed, sizeof(uint32_t), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read has_embed flag", NEURC_FILE_ERROR);
+    }
+
+    if (!has_embed) {
+        return NULL;
+    }
+
+    uint32_t vocab_size, dim, context_len;
+    if (fread(&vocab_size, sizeof(uint32_t), 1, fp) != 1 ||
+        fread(&dim, sizeof(uint32_t), 1, fp) != 1 ||
+        fread(&context_len, sizeof(uint32_t), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read embedding metadata", NEURC_FILE_ERROR);
+    }
+
+    Embedding *embed = create_embedding(vocab_size, dim, context_len);
+    if (embed == NULL) {
+        fclose(fp);
+        panic("Failed to allocate embedding", NEURC_ALLOC_ERROR);
+    }
+
+    uint32_t row_size, col_size;
+
+    // Token embedding: table
+    if (fread(&row_size, sizeof(uint32_t), 1, fp) != 1 ||
+        fread(&col_size, sizeof(uint32_t), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read embedding table dimensions", NEURC_FILE_ERROR);
+    }
+    if (embed->table->row_size != row_size || embed->table->col_size != col_size) {
+        fclose(fp);
+        panic("Invalid file format [embedding table mismatch]", NEURC_FILE_ERROR);
+    }
+    size_t t_total = (size_t)row_size * col_size;
+    if (fread(embed->table->data, sizeof(m_float), t_total, fp) != t_total) {
+        fclose(fp);
+        panic("Failed to read embedding table data", NEURC_FILE_ERROR);
+    }
+
+    // Positional embedding: pos_table
+    if (fread(&row_size, sizeof(uint32_t), 1, fp) != 1 ||
+        fread(&col_size, sizeof(uint32_t), 1, fp) != 1) {
+        fclose(fp);
+        panic("Failed to read pos_table dimensions", NEURC_FILE_ERROR);
+    }
+    if (embed->pos_table->row_size != row_size || embed->pos_table->col_size != col_size) {
+        fclose(fp);
+        panic("Invalid file format [pos_table mismatch]", NEURC_FILE_ERROR);
+    }
+    size_t p_total = (size_t)row_size * col_size;
+    if (fread(embed->pos_table->data, sizeof(m_float), p_total, fp) != p_total) {
+        fclose(fp);
+        panic("Failed to read pos_table data", NEURC_FILE_ERROR);
+    }
+
+    return embed;
+}
+
 void save_model(const char *model_name, Network *network)
 {
     if (network == NULL || network->optimizer == NULL) {
@@ -228,6 +319,8 @@ void save_model(const char *model_name, Network *network)
         fclose(fp);
         panic("Failed to write model data to file", NEURC_FILE_ERROR);
     }
+
+    save_embedding_params(fp, network->embedding);
 
     fclose(fp);
 }
@@ -442,6 +535,15 @@ Network *load_model(const char *model_name)
     if (memcmp(footer, FILE_FOOTER, SIG_LEN) != 0) {
         fclose(fp);
         panic("Invalid footer", NEURC_FILE_ERROR);
+    }
+
+    Embedding *embedding = load_embedding_params(fp);
+    network->embedding = embedding;
+    if (network->embedding != NULL && network->length > 0) {
+        LayerNode *last = network->layers[network->length - 1];
+        if (last->type == LAYER_DENSE && last->dense->is_tied) {
+            network_tie_weights(network, network->embedding);
+        }
     }
 
     fclose(fp);

@@ -67,6 +67,30 @@ class CDenseLayer(Structure):
 CDENSELAYER_P = POINTER(CDenseLayer)
 
 
+class CEmbedding(Structure):
+    _fields_ = [
+        ("vocab_size", UINT32),
+        ("dim", UINT32),
+        ("table", CMATRIX_P),
+        ("dTable", CMATRIX_P),
+        ("mTable", CMATRIX_P),
+        ("vTable", CMATRIX_P),
+        ("ids", UINT32_P),
+        ("id_count", UINT32),
+        ("id_capacity", UINT32),
+        ("context_len", UINT32),
+        ("pos_table", CMATRIX_P),
+        ("dPos_table", CMATRIX_P),
+        ("mPos_table", CMATRIX_P),
+        ("vPos_table", CMATRIX_P),
+        ("output", CMATRIX_P)
+
+    ]
+
+
+CEMBEDDING_P = POINTER(CEmbedding)
+
+
 class CAttentionLayer(Structure):
     _fields_ = [
         ("activation", ENUM),
@@ -188,7 +212,8 @@ class CNetwork(Structure):
         ("loss", M_FLOAT),
         ("layers", POINTER(CLAYERNODE_P)),
         ("optimizer", COPTIMIZER_P),
-        ("needs_input_grad", BOOL)
+        ("needs_input_grad", BOOL),
+        ("embedding", CEMBEDDING_P)
     ]
 
 
@@ -218,22 +243,6 @@ class CDataLoader(Structure):
     ]
 
 
-class CEmbedding(Structure):
-    _fields_ = [
-        ("vocab_size", UINT32),
-        ("dim", UINT32),
-        ("table", CMATRIX_P),
-        ("dTable", CMATRIX_P),
-        ("mTable", CMATRIX_P),
-        ("vTable", CMATRIX_P),
-        ("ids", UINT32_P),
-        ("id_count", UINT32),
-        ("id_capacity", UINT32)
-    ]
-
-
-CEMBEDDING_P = POINTER(CEmbedding)
-
 # Matrix Methods
 # mat_create(uint32_t rows, uint32_t cols, const m_float * data)
 mat_create = _bind("mat_create", POINTER(CMatrix),
@@ -262,7 +271,8 @@ destroy_network = _bind("destroy_network", None, (CNETWORK_P,))
 set_batch_size = _bind("set_batch_size", None, (CNETWORK_P, UINT32,))
 # void add_layer(Network *network, Shape shape, Activations activation);
 add_layer = _bind("add_layer", None, (CNETWORK_P, CShape, ENUM, ENUM))
-
+#  void set_embedding(Network *network, Embedding* embedding);
+set_embedding = _bind("set_embedding", None, (CNETWORK_P, CEMBEDDING_P))
 # Matrix *predict(Network *network, const Matrix *input);
 predict = _bind("predict", CMATRIX_P,
                 (CNETWORK_P, CMATRIX_P))

@@ -41,6 +41,7 @@ typedef struct {
     LayerNode **layers;
     Optimizer *optimizer;
     bool needs_input_grad;
+    Embedding *embedding;
     
 } Network;
 
@@ -61,4 +62,5 @@ void set_optimizer(Network *network, Optimizer *opt);
 void destroy_layer(LayerNode *layer);
 void set_learning_rate(Network *network, m_float lr);
 void network_tie_weights(Network *network, Embedding *embed);
+void set_embedding(Network *network, Embedding* embedding);
 #endif

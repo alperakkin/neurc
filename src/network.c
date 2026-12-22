@@ -21,6 +21,7 @@ static Matrix *node_output(LayerNode *node)
         return node->attention->o_proj->post_activation;
     else if(node->type == LAYER_FFN)
         return node->ffn->fc2->post_activation;
+    return NULL;
 }
 
 static Matrix *node_dx(LayerNode *node)
@@ -130,8 +131,14 @@ Network *create_network()
     network->layers = NULL;
     network->optimizer = NULL;
     network->needs_input_grad = false;
+    network->embedding = NULL;
 
     return network;
+}
+
+void set_embedding(Network *network, Embedding* embedding)
+{
+    network->embedding = embedding;
 }
 
 void set_batch_size(Network *network, uint32_t batch_size)
@@ -197,6 +204,7 @@ void destroy_network(Network *network)
 
     if (network->layers) free(network->layers);
     if (network->optimizer) free(network->optimizer);
+    if(network->embedding) destroy_embedding(network->embedding);
     free(network);
 }
 

@@ -1,3 +1,4 @@
+from neurc.matrix import Matrix
 import numpy as np
 from neurc.network import Net, Activations, LayerType, Shape, HyperParameters
 from neurc.optimizers import Optimizers, Optimizer
@@ -17,7 +18,7 @@ tokenizer.save(f"data/bpe_tokenizer_{tokenizer.vocab_size}")
 tokenizer.load(f"data/bpe_tokenizer_{tokenizer.vocab_size}")
 
 V = tokenizer.vocab_size
-STEPS = 10000
+STEPS = 1
 
 hp = HyperParameters(
     batch_size=64,
@@ -27,7 +28,7 @@ hp = HyperParameters(
     max_new_tokens=350,
     temperature=0.7,
     top_k=10,
-    rep_penalty=1.2,
+    rep_penalty=1.0,
     number_of_threads=3,
     seed=0,
     attention_heads=4
