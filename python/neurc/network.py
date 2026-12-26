@@ -137,8 +137,8 @@ class Net:
 
     def get_layer_params(self, layer: any) -> int:
         if layer.get('type') == LayerType.DENSE:
-            a = layer.get('shape').input_count
-            b = layer.get('shape').output_count
+            a = layer.get('shape').inputs
+            b = layer.get('shape').outputs
             return (a * b) + b
         elif layer.get('type') == LayerType.ATTENTION:
             d = layer.get('shape').embed_dim
