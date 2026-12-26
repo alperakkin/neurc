@@ -212,8 +212,13 @@ class BPETokenizer:
 
     def save(self, path: str, log_every: int = 10) -> None:
         p = Path(path)
-        p.mkdir(parents=True, exist_ok=True)
-        token_path = p / "tokenizer.json"
+        if p.suffix == ".json":
+            token_path = p
+            p.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            p.mkdir(parents=True, exist_ok=True)
+            token_path = p / "tokenizer.json"
+
         t0 = time.perf_counter()
         items = list(self.merges.items())
         total = len(items)
