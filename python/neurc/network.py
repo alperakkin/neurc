@@ -321,6 +321,7 @@ class Net:
                         i, steps, max_lr=max_lr, min_lr=float(max_lr / 10)
                     )
                     _neurc.set_learning_rate(self._ptr, new_lr)
+                    self.hyper_parameters.learning_rate = new_lr
 
                 if log_every and i % log_every == 0:
                     elapsed_time = time.perf_counter() - start_time

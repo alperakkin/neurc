@@ -153,32 +153,43 @@ class Transformer:
         self.net.train(X_slm, Y_slm, steps=epochs, loss_fn=Loss.softmax_cross_entropy,
                        log_every=10, use_decay=True, tie_weights=True, simple_ui=simple_ui)
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, context_len: int = None, max_new_tokens: int = None, temperature: float = None, top_k: float = None, rep_penalty: float = None) -> str:
         rng = get_rng()
         prompt_ids = list(self.tokenizer.encode(prompt, show_progress=False))
         pad_id = int(self.tokenizer.encode("\n", show_progress=False)[0])
 
-        if len(prompt_ids) < self.net.hyper_parameters.context_len:
-            context = [pad_id] * (self.net.hyper_parameters.context_len - len(prompt_ids)) + prompt_ids
+        if context_len is None:
+            context_len = self.hyper_parameters.context_len
+        if max_new_tokens is None:
+            max_new_tokens = self.hyper_parameters.max_new_tokens
+        if temperature is None:
+            temperature = self.hyper_parameters.temperature
+        if top_k is None:
+            top_k = self.hyper_parameters.top_k
+        if rep_penalty is None:
+            rep_penalty = self.hyper_parameters.rep_penalty
+
+        if len(prompt_ids) < context_len:
+            context = [pad_id] * (context_len - len(prompt_ids)) + prompt_ids
         else:
-            context = prompt_ids[-self.net.hyper_parameters.context_len:]
+            context = prompt_ids[-context_len:]
 
         out = list(prompt_ids)
 
-        for _ in range(self.hyper_parameters.max_new_tokens):
+        for _ in range(max_new_tokens):
             x_ctx = np.array([context], dtype=np.uint32)
             logit = self.net.forward(x_ctx).to_numpy()[-1].astype(np.float64)
 
             for prev_id in set(out[-50:]):
                 if logit[prev_id] > 0:
-                    logit[prev_id] /= self.hyper_parameters.rep_penalty
+                    logit[prev_id] /= rep_penalty
                 else:
-                    logit[prev_id] *= self.hyper_parameters.rep_penalty
+                    logit[prev_id] *= rep_penalty
 
-            logit = logit / self.hyper_parameters.temperature
+            logit = logit / temperature
 
-            if self.hyper_parameters.top_k is not None and self.hyper_parameters.top_k < self.net.hyper_parameters.vocab_size:
-                top_indices = np.argpartition(logit, -self.hyper_parameters.top_k)[-self.hyper_parameters.top_k:]
+            if top_k is not None and top_k < self.net.hyper_parameters.vocab_size:
+                top_indices = np.argpartition(logit, -top_k)[-top_k:]
                 filtered = np.full_like(logit, -np.inf)
                 filtered[top_indices] = logit[top_indices]
                 logit = filtered
