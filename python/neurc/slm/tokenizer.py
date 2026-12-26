@@ -3,19 +3,46 @@ import numpy as np
 import json
 import re
 import time
-from ..utils import render_progress_bar
 from pathlib import Path
+from ..utils import render_progress_bar
 
 _PRE_TOKEN_RE = re.compile(r"\s?\S+|\s+")
 
 
 class BPETokenizer:
-    def __init__(self, vocab_size: int = 256) -> None:
+    def __init__(self, vocab_size: int = 256, special_tokens: list[str] | None = None) -> None:
         self.merges = {}
-        if vocab_size < 256:
-            raise ValueError("Vocab Size must be higher than 255")
         self.vocab_size = vocab_size
+        self.special_tokens: dict[str, int] = {}
+        self.special_token_ids: set[int] = set()
+        self._special_re = None
+
+        special_tokens = special_tokens or []
+        if vocab_size < 256 + len(special_tokens):
+            raise ValueError(f"vocab_size must be at least {256 + len(special_tokens)}")
+
         self.vocab = {i: bytes([i]) for i in range(256)}
+        self._register_special_tokens(special_tokens)
+
+    def _register_special_tokens(self, tokens: list[str]) -> None:
+        self.special_tokens = {}
+        self.special_token_ids = set()
+        for i, tok in enumerate(tokens):
+            tok_id = 256 + i
+            self.special_tokens[tok] = tok_id
+            self.special_token_ids.add(tok_id)
+            self.vocab[tok_id] = tok.encode("utf-8")
+
+        if tokens:
+            pattern = "|".join(re.escape(t) for t in sorted(tokens, key=len, reverse=True))
+            self._special_re = re.compile(f"({pattern})")
+        else:
+            self._special_re = None
+
+    def _split_special(self, text: str) -> list[str]:
+        if not self._special_re:
+            return [text]
+        return [part for part in self._special_re.split(text) if part]
 
     def _pretokenize(self, text: str) -> list[str]:
         return _PRE_TOKEN_RE.findall(text)
@@ -48,12 +75,18 @@ class BPETokenizer:
 
     def train(self, text: str, log_every: int = 1) -> None:
         t0 = time.perf_counter()
-        chunks = self._pretokenize(text)
+        chunks = []
+        for part in self._split_special(text):
+            if part in self.special_tokens:
+                continue
+            chunks.extend(self._pretokenize(part))
+
         word_freqs = Counter(tuple(c.encode("utf-8")) for c in chunks)
 
         start_len = sum(len(w) * f for w, f in word_freqs.items())
         cur_len = start_len
-        num_merges = self.vocab_size - 256
+        base_id = 256 + len(self.special_tokens)
+        num_merges = self.vocab_size - base_id
 
         stats = defaultdict(int)
         pair_to_words = defaultdict(set)
@@ -71,7 +104,7 @@ class BPETokenizer:
             if stats[best_pair] <= 0:
                 break
 
-            new_id = 256 + i
+            new_id = base_id + i
             self.merges[best_pair] = new_id
             self.vocab[new_id] = self.vocab[best_pair[0]] + self.vocab[best_pair[1]]
 
@@ -118,8 +151,16 @@ class BPETokenizer:
 
     def encode(self, text: str, log_every: int = 1000, show_progress: bool = True) -> np.ndarray:
         t0 = time.perf_counter()
-        chunks = self._pretokenize(text)
-        total = len(chunks)
+        parts = self._split_special(text)
+        total_items = []
+        for part in parts:
+            if part in self.special_tokens:
+                total_items.append((True, part))
+            else:
+                for chunk in self._pretokenize(part):
+                    total_items.append((False, chunk))
+
+        total = len(total_items)
         start_len = 0
         cache = {}
         out_ids = []
@@ -127,18 +168,23 @@ class BPETokenizer:
         if show_progress and total == 0:
             render_progress_bar("BPE ENCODE", 0, 0, time.perf_counter() - t0, done=True)
 
-        for i, chunk in enumerate(chunks, start=1):
-            cached = cache.get(chunk)
-            if cached is None:
-                chunk_bytes = chunk.encode("utf-8")
-                cached = self._encode_chunk(chunk_bytes)
-                cache[chunk] = cached
+        for i, (is_special, item) in enumerate(total_items, start=1):
+            if is_special:
+                out_ids.append(self.special_tokens[item])
                 if show_progress:
-                    start_len += len(chunk_bytes)
-            elif show_progress:
-                start_len += len(chunk.encode("utf-8"))
+                    start_len += len(item.encode("utf-8"))
+            else:
+                cached = cache.get(item)
+                if cached is None:
+                    chunk_bytes = item.encode("utf-8")
+                    cached = self._encode_chunk(chunk_bytes)
+                    cache[item] = cached
+                    if show_progress:
+                        start_len += len(chunk_bytes)
+                elif show_progress:
+                    start_len += len(item.encode("utf-8"))
 
-            out_ids.extend(cached)
+                out_ids.extend(cached)
 
             if show_progress and (i % log_every == 0 or i == total):
                 elapsed = time.perf_counter() - t0
@@ -155,14 +201,18 @@ class BPETokenizer:
 
         return np.array(out_ids, dtype=np.uint32)
 
-    def decode(self, ids: list) -> str:
-        byte_arr = [self.vocab[int(i)] for i in ids]
+    def decode(self, ids: list, skip_special_tokens: bool = False) -> str:
+        byte_arr = [
+            self.vocab[int(i)]
+            for i in ids
+            if not (skip_special_tokens and int(i) in self.special_token_ids)
+        ]
         return b"".join(byte_arr).decode("utf-8", errors="replace")
 
     def save(self, path: str, log_every: int = 10) -> None:
         p = Path(path)
         p.mkdir(parents=True, exist_ok=True)
-        token_path = p / f"token_{self.vocab_size}.json"
+        token_path = p / "tokenizer.json"
         t0 = time.perf_counter()
         items = list(self.merges.items())
         total = len(items)
@@ -177,7 +227,11 @@ class BPETokenizer:
                     render_progress_bar("BPE SAVE", i, total, time.perf_counter() - t0)
 
         with open(str(token_path), "w", encoding="utf-8") as f:
-            json.dump({'vocab_size': self.vocab_size, 'merges': json_list}, f)
+            json.dump({
+                'vocab_size': self.vocab_size,
+                'special_tokens': list(self.special_tokens.keys()),
+                'merges': json_list,
+            }, f)
 
         render_progress_bar(
             "BPE SAVE", total, total, time.perf_counter() - t0,
@@ -185,15 +239,14 @@ class BPETokenizer:
         )
 
     def load(self, path: str, log_every: int = 10) -> None:
-        p = Path(path)
-        token_path = p / f"token_{self.vocab_size}.json"
         t0 = time.perf_counter()
-        with open(str(token_path), "r", encoding="utf-8") as f:
+        with open(str(path), "r", encoding="utf-8") as f:
             data = json.load(f)
 
         self.merges = {}
         self.vocab = {i: bytes([i]) for i in range(256)}
         self.vocab_size = data['vocab_size']
+        self._register_special_tokens(data.get('special_tokens', []))
 
         merges = data['merges']
         total = len(merges)
@@ -211,5 +264,5 @@ class BPETokenizer:
 
         render_progress_bar(
             "BPE LOAD", total, total, time.perf_counter() - t0,
-            extra=f"Loaded: {token_path}", done=True
+            extra=f"Loaded: {path}", done=True
         )

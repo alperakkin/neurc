@@ -22,10 +22,10 @@ class LayerType(IntEnum):
 
 @dataclass
 class HyperParameters:
-    batch_size: int = 64
+    batch_size: int = 16
     vocab_size: int | None = None
     context_len: int | None = None
-    embed_dim: int | None = None
+    embed_dim: int | None = 32
     max_new_tokens: int = 200
     temperature: float = 0.55
     top_k: int | None = 8
@@ -33,6 +33,15 @@ class HyperParameters:
     number_of_threads: int = 1
     seed: int = 0
     attention_heads: int = 1
+    num_attention_layers: int = 2
+    hidden_dim: int = 128
+    tie_weights: bool = True
+    learning_rate: float = 0.001
+    use_decay: bool = True
+
+    def __post_init__(self) -> None:
+        if self.hidden_dim is None and self.embed_dim is not None:
+            self.hidden_dim = 4 * self.embed_dim
 
 
 @dataclass
@@ -51,6 +60,7 @@ class Net:
         self._layers = []
         self._batch_size = 0
         self._optimizer = None
+        self._last_loss = None
 
         self.hyper_parameters = hyper_parameters or HyperParameters()
         self._tie_weights = False
@@ -160,6 +170,7 @@ class Net:
         net._layers = []
         net._optimizer = None
         net._tie_weights = False
+        net._last_loss = None
 
         render_progress_bar(f"Model: {path}", 2, 3, time.perf_counter() - t0, extra="Loading hyper parameters...")
         if hyper_path.exists():
@@ -247,6 +258,10 @@ class Net:
     def tie_weights(self):
         _neurc.network_tie_weights(self._ptr, self._embedding._ptr)
 
+    @property
+    def loss(self):
+        return self._last_loss
+
     def train(
         self,
         train_x,
@@ -276,8 +291,10 @@ class Net:
 
         grad = None
         start_time = time.perf_counter()
+        if self.optimizer is None:
+            raise ValueError("Optimizer must be set before training")
         max_lr = self.optimizer.learning_rate
-        last_loss = float("inf")
+        self._last_loss = float("inf")
         last_step = 0
 
         if log_every and not simple_ui:
@@ -296,7 +313,7 @@ class Net:
                 if grad is None:
                     grad = Matrix(logit.shape)
                 loss = loss_fn(logit, grad, y_batch.reshape(-1))
-                last_loss = float(loss)
+                self._last_loss = float(loss)
                 self.backward(grad)
 
                 if use_decay is True:
@@ -315,7 +332,7 @@ class Net:
                             i,
                             steps,
                             elapsed_time,
-                            extra=f"Loss: {last_loss:.4f} | LR: {cur_lr:.5f}",
+                            extra=f"Loss: {self._last_loss:.4f} | LR: {cur_lr:.5f}",
                         )
                     else:
                         _neurc.print_network(self._ptr, i, steps, loss, elapsed_time)
@@ -328,7 +345,7 @@ class Net:
                     steps,
                     steps,
                     time.perf_counter() - start_time,
-                    extra=f"Loss: {last_loss:.4f}",
+                    extra=f"Loss: {self._last_loss:.4f}",
                     done=True,
                 )
 

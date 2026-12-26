@@ -15,8 +15,8 @@ with open("examples/SLM/embedding/input.txt", "r") as f:
 
 tokenizer = BPETokenizer(vocab_size=512)
 
-# tokenizer.train(text)
-# tokenizer.save(f"data/bpe_tokenizer")
+tokenizer.train(text)
+tokenizer.save(f"data/bpe_tokenizer")
 tokenizer.load(f"data/bpe_tokenizer")
 
 V = tokenizer.vocab_size
@@ -37,6 +37,14 @@ hp = HyperParameters(
 )
 
 ids = tokenizer.encode(text)
+
+ids.tofile("data/train_ids.bin")
+
+tokens = np.memmap(
+    "data/train_ids.bin",
+    dtype=np.uint16,
+    mode="r",
+)
 n = int(len(ids) * 0.9)
 train_ids = ids[:n]
 test_ids = ids[n:]

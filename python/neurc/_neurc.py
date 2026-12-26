@@ -60,7 +60,10 @@ class CDenseLayer(Structure):
         ("mB", CMATRIX_P),
         ("activation", ENUM),
         ("activation_function", CFUNCTYPE(M_FLOAT, M_FLOAT)),
-        ("derivative_function", CFUNCTYPE(M_FLOAT, M_FLOAT))
+        ("derivative_function", CFUNCTYPE(M_FLOAT, M_FLOAT)),
+        ("is_tied", BOOL),
+        ("tied_weights", CMATRIX_P),
+        ("tied_dW", CMATRIX_P)
     ]
 
 
@@ -91,40 +94,6 @@ class CEmbedding(Structure):
 CEMBEDDING_P = POINTER(CEmbedding)
 
 
-class CAttentionLayer(Structure):
-    _fields_ = [
-        ("activation", ENUM),
-        ("embed_dim", UINT32),
-        ("batch_size", UINT32),
-        ("seq_len", UINT32),
-        ("scale", M_FLOAT),
-        ("q_proj", CDENSELAYER_P),
-        ("k_proj", CDENSELAYER_P),
-        ("v_proj", CDENSELAYER_P),
-        ("o_proj", CDENSELAYER_P),
-        ("P_all", CMATRIX_P),
-        ("O_all", CMATRIX_P),
-        ("dQ_all", CMATRIX_P),
-        ("dK_all", CMATRIX_P),
-        ("dV_all", CMATRIX_P),
-        ("dX", CMATRIX_P),
-        ("S_b", CMATRIX_P),
-        ("dP_b", CMATRIX_P),
-        ("dS_b", CMATRIX_P),
-        ("num_heads", UINT32),
-        ("head_dim", UINT32),
-        ("Q_h", CMATRIX_P),
-        ("K_h", CMATRIX_P),
-        ("V_h", CMATRIX_P),
-        ("O_h", CMATRIX_P),
-        ("dO_h", CMATRIX_P),
-        ("dQ_h", CMATRIX_P),
-        ("dK_h", CMATRIX_P),
-        ("dV_h", CMATRIX_P),
-
-    ]
-
-
 class CLayerNorm(Structure):
     _fields_ = [
         ("dim", UINT32),
@@ -145,6 +114,50 @@ class CLayerNorm(Structure):
 
 
 CLAYERNORM_P = POINTER(CLayerNorm)
+
+
+class CAttentionLayer(Structure):
+    _fields_ = [
+        ("activation", ENUM),
+        ("embed_dim", UINT32),
+        ("batch_size", UINT32),
+        ("seq_len", UINT32),
+        ("scale", M_FLOAT),
+        ("layer_norm", CLAYERNORM_P),
+        ("q_proj", CDENSELAYER_P),
+        ("k_proj", CDENSELAYER_P),
+        ("v_proj", CDENSELAYER_P),
+        ("o_proj", CDENSELAYER_P),
+        ("P_all", CMATRIX_P),
+        ("O_all", CMATRIX_P),
+        ("dQ_all", CMATRIX_P),
+        ("dK_all", CMATRIX_P),
+        ("dV_all", CMATRIX_P),
+        ("dX", CMATRIX_P),
+        ("Q_b", CMATRIX_P),
+        ("K_b", CMATRIX_P),
+        ("V_b", CMATRIX_P),
+        ("O_b", CMATRIX_P),
+        ("dQ_b", CMATRIX_P),
+        ("dK_b", CMATRIX_P),
+        ("dV_b", CMATRIX_P),
+        ("P_b", CMATRIX_P),
+        ("S_b", CMATRIX_P),
+        ("dP_b", CMATRIX_P),
+        ("dS_b", CMATRIX_P),
+        ("num_heads", UINT32),
+        ("head_dim", UINT32),
+        ("Q_h", CMATRIX_P),
+        ("K_h", CMATRIX_P),
+        ("V_h", CMATRIX_P),
+        ("O_h", CMATRIX_P),
+        ("dO_h", CMATRIX_P),
+        ("dQ_h", CMATRIX_P),
+        ("dK_h", CMATRIX_P),
+        ("dV_h", CMATRIX_P),
+
+    ]
+
 
 CATTENTIONLAYER_P = POINTER(CAttentionLayer)
 
@@ -322,10 +335,6 @@ gradient_loss = _bind("gradient_loss", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
 seed = _bind("seed", None, (UINT32,))
 set_num_threads = _bind("set_num_threads", None, (UINT32,))
 get_num_threads = _bind("get_num_threads", None, (UINT32,))
-
-
-def get_num_threads() -> int:
-    return _neurc.neurc_get_num_threads()
 
 
 # Embeddings
