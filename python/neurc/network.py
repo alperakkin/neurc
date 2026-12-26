@@ -38,6 +38,10 @@ class HyperParameters:
     tie_weights: bool = True
     learning_rate: float = 0.001
     use_decay: bool = True
+    prompt_start: str | None = "<pst>"
+    prompt_end: str | None = "</pet>"
+    answer_start: str | None = "<ast>"
+    answer_end: str | None = "</aet>"
 
     def __post_init__(self) -> None:
         if self.hidden_dim is None and self.embed_dim is not None:

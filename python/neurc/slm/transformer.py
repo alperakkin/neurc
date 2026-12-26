@@ -155,7 +155,13 @@ class Transformer:
 
     def generate(self, prompt: str, context_len: int = None, max_new_tokens: int = None, temperature: float = None, top_k: float = None, rep_penalty: float = None) -> str:
         rng = get_rng()
-        prompt_ids = list(self.tokenizer.encode(prompt, show_progress=False))
+        input_text = f"{hp.prompt_start or ''}{prompt}{hp.prompt_end or ''}{hp.answer_start or ''}"
+        prompt_ids = list(self.tokenizer.encode(input_text, show_progress=False))
+
+        stop_id = None
+        if hp.answer_end:
+            stop_id = self.tokenizer.special_tokens.get(hp.answer_end)
+
         pad_id = int(self.tokenizer.encode("\n", show_progress=False)[0])
 
         if context_len is None:
@@ -202,4 +208,4 @@ class Transformer:
             out.append(next_id)
             context = context[1:] + [next_id]
 
-        return self.tokenizer.decode(out)
+        return self.tokenizer.decode(out, skip_special_tokens=True)

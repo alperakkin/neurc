@@ -202,10 +202,11 @@ class BPETokenizer:
         return np.array(out_ids, dtype=np.uint32)
 
     def decode(self, ids: list, skip_special_tokens: bool = False) -> str:
+        special_ids = set(self.special_tokens.values()) if skip_special_tokens else set()
         byte_arr = [
             self.vocab[int(i)]
             for i in ids
-            if not (skip_special_tokens and int(i) in self.special_token_ids)
+            if int(i) not in special_ids
         ]
         return b"".join(byte_arr).decode("utf-8", errors="replace")
 
