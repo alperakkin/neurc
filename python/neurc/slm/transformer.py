@@ -131,10 +131,10 @@ class Transformer:
         if self.cache_tokens and self._cached_tokens is not None:
             self._cached_tokens.tofile(str(cache_path))
 
-    def train(self, text: str, epochs: int, from_cache: bool = False) -> None:
+    def train(self, text: str, epochs: int, from_cache: bool = False, simple_ui=False) -> None:
         tokens = None
         if from_cache:
-            if not self._cached_tokens:
+            if self._cached_tokens is None:
                 self.load_cached_tokens()
             tokens = self._cached_tokens
         elif not from_cache:
@@ -151,7 +151,7 @@ class Transformer:
         X_slm = train_tokens[starts[:, None] + offsets]
         Y_slm = train_tokens[starts[:, None] + offsets + 1]
         self.net.train(X_slm, Y_slm, steps=epochs, loss_fn=Loss.softmax_cross_entropy,
-                       log_every=10, use_decay=True, tie_weights=True, simple_ui=False)
+                       log_every=10, use_decay=True, tie_weights=True, simple_ui=simple_ui)
 
     def generate(self, prompt: str) -> str:
         rng = get_rng()
