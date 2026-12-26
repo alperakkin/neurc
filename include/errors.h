@@ -1,6 +1,6 @@
 #ifndef NEURC_ERRORS_H
 #define NEURC_ERRORS_H
-
+#include <stdnoreturn.h>
 
 typedef enum {
     NEURC_OK,
@@ -15,6 +15,6 @@ typedef enum {
     
 } ErrorTypes;
 
-void panic(const char* function_name, ErrorTypes err);
+noreturn void panic(const char* function_name, ErrorTypes err);
 
 #endif

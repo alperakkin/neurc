@@ -3,6 +3,7 @@ from PIL import Image
 import numpy as np
 from neurc.matrix import Matrix
 from neurc.network import Net
+from neurc.utils import seed
 from scipy import ndimage
 
 # uv run mnist.py data/mnist examples/mnist/1.png

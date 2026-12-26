@@ -23,28 +23,35 @@ OptimizerType parse_optimizer(const char* str)
 }
 
 
-
-void sgd_and_momentum_optimization(const Optimizer *opt, Layer *layer)
+void update_sgd_and_momentum_matrix(Matrix *mat, Matrix *v,const Matrix *d,const Optimizer *opt, m_float scaled_lr)
 {
-
-    m_float scaled_lr = opt->learning_rate / (m_float)layer->batch_size;
-
-    mat_multiply_scalar(layer->vW, opt->beta);
-    mat_add(layer->vW, layer->dW);
-    const uint32_t wsize = get_size(layer->vW);
-    for (uint32_t i=0; i< wsize; i++) layer->weights->data[i] -= scaled_lr * layer->vW->data[i];
+    mat_multiply_scalar(v, opt->beta);
+    mat_add(v, d);
+    const uint32_t size = get_size(v);
+    for (uint32_t i=0; i< size; i++) mat->data[i] -= scaled_lr * v->data[i];
     
-    
-    mat_multiply_scalar(layer->vB, opt->beta);
-    mat_add(layer->vB, layer->dB);
-    const uint32_t bsize = get_size(layer->vB);
-    
-    for (uint32_t i=0; i< bsize; i++) layer->bias->data[i] -= scaled_lr * layer->vB->data[i];
-
 }
 
 
-static void update_matrix_adam(Matrix *param, const Matrix *grad, Matrix *m, Matrix *v,
+void sgd_and_momentum_optimization(const Optimizer *opt, DenseLayer *layer)
+{
+    m_float scaled_lr = opt->learning_rate / (m_float)layer->batch_size;
+
+    if (!layer->is_tied) {
+        update_sgd_and_momentum_matrix(layer->weights, layer->vW, layer->dW, opt, scaled_lr);
+    }
+    update_sgd_and_momentum_matrix(layer->bias, layer->vB, layer->dB, opt, scaled_lr);
+}
+
+
+void adam_corrections(const Optimizer *opt, m_float *beta1_corr, m_float *beta2_corr)
+{
+    if (opt->t == 0) panic("Adam t parameter should not be 0", NEURC_INCORRECT_ARGS);
+    *beta1_corr = 1 - powf(opt->beta, (m_float)opt->t);
+    *beta2_corr = 1 - powf(opt->beta2, (m_float)opt->t);
+}
+
+void update_matrix_adam(Matrix *param, const Matrix *grad, Matrix *m, Matrix *v,
                                const Optimizer *opt, uint32_t batch_size,
                                m_float beta1_corr, m_float beta2_corr) {
     uint32_t total = param->row_size * param->col_size;
@@ -64,17 +71,23 @@ static void update_matrix_adam(Matrix *param, const Matrix *grad, Matrix *m, Mat
     }
 }
 
-void adam_optimization(const Optimizer *opt, Layer *layer) {
-    m_float beta1_corr = 1.0 - pow(opt->beta, (m_float)opt->t);
-    m_float beta2_corr = 1.0 - pow(opt->beta2, (m_float)opt->t);
 
-    update_matrix_adam(layer->weights, layer->dW, layer->mW, layer->vW,
-                       opt, layer->batch_size, beta1_corr, beta2_corr);
+
+
+void adam_optimization(const Optimizer *opt, DenseLayer *layer) {
+    m_float beta1_corr; 
+    m_float beta2_corr; 
+
+    adam_corrections(opt, &beta1_corr, &beta2_corr);
+
+    if (!layer->is_tied) {
+        update_matrix_adam(layer->weights, layer->dW, layer->mW, layer->vW,
+                           opt, layer->batch_size, beta1_corr, beta2_corr);
+    }
     update_matrix_adam(layer->bias, layer->dB, layer->mB, layer->vB,
                        opt, layer->batch_size, beta1_corr, beta2_corr);
 }
-
-void optimizer_step(const Optimizer *opt, Layer *layer)
+void optimizer_step(const Optimizer *opt, DenseLayer *layer)
 {
     switch (opt->type)
     {

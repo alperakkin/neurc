@@ -37,9 +37,48 @@ void gradient_loss(Matrix *output, Matrix *target, Matrix *gradient)
 
 }
 
-void print_loss(m_float loss)
+
+m_float softmax_cross_entropy(const Matrix *logit,  Matrix *gradient, const uint32_t *labels)
 {
-    printf("------------------------------------------------------------\n");
-    printf("\nLoss: %f\n", loss);
-    printf("------------------------------------------------------------\n");
+    m_float total_loss = 0;
+    for (uint32_t row=0; row < logit->row_size; row++)
+    {
+        uint32_t base = row * logit->col_size;
+        m_float max_row = 0;
+        m_float sum = 0;
+        for (uint32_t col=0; col<logit->col_size; col++)
+        {
+            m_float current = logit->data[base + col];
+            if(col==0) max_row = current;
+
+            if (current>max_row) max_row = current;
+        }
+
+        for (uint32_t col=0; col<logit->col_size; col++)
+        {
+            m_float exp = expf(logit->data[base + col] - max_row);
+            gradient->data[base + col] = exp;
+            sum += exp;
+        }
+        m_float inv = 1.0f / sum;
+        uint32_t y = labels[row];
+
+        for (uint32_t col=0; col<logit->col_size; col++)
+        {
+            gradient->data[base + col] *= inv;
+        }
+
+        gradient->data[base + y] -= 1.0f;
+        total_loss += -(logit->data[base + y] - max_row) + logf(sum);
+  
+    }
+
+    m_float inv_n = 1.0f / (m_float) logit->row_size;
+    total_loss = total_loss *  inv_n;
+
+    for (uint32_t i=0; i<get_size(gradient); i++)
+    gradient->data[i] *= inv_n;
+
+    return total_loss;
+
 }

@@ -3,12 +3,134 @@
 #include <stdbool.h>
 #include "network.h"
 #include "layer.h"
+#include "attention.h"
 #include "loss.h"
 #include "dashboard.h"
 #include "errors.h"
 #include "optimizer.h"
+#include "feedforward.h"
+#include "utils.h"
+
 #define _POSIX_C_SOURCE 199309L
 #include <time.h>
+
+static Matrix *node_output(LayerNode *node)
+{
+    if (node->type == LAYER_DENSE)
+        return node->dense->post_activation;
+    else if(node->type == LAYER_ATTENTION)
+        return node->attention->o_proj->post_activation;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->fc2->post_activation;
+    return NULL;
+}
+
+static Matrix *node_dx(LayerNode *node)
+{
+    if (node->type == LAYER_DENSE)
+        return node->dense->dX;
+    else if(node->type == LAYER_ATTENTION)
+        return node->attention->dX;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->dX;
+    else return node->dense->dX;
+}
+
+static uint32_t node_output_dim(LayerNode *node)
+{
+    if (node->type == LAYER_DENSE)
+        return node->dense->output_count;
+    else if(node->type == LAYER_ATTENTION)
+        return node->attention->embed_dim;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->embed_dim;
+    else return 0;
+}
+
+static uint32_t node_batch_size(LayerNode *node)
+{
+    if (node->type == LAYER_DENSE)
+        return node->dense->batch_size;
+        else if(node->type == LAYER_ATTENTION)
+        return node->attention->batch_size * node->attention->seq_len;
+    else if(node->type == LAYER_FFN)
+        return node->ffn->batch_size * node->ffn->seq_len;
+    else return 0;
+}
+
+static void node_resize_batch(LayerNode *node, uint32_t batch_size)
+{
+    if (node->type == LAYER_DENSE)
+        layer_resize_batch(node->dense, batch_size);
+    else if (node->type == LAYER_ATTENTION)
+        attention_resize_batch(node->attention, batch_size / node->attention->seq_len);
+    else if (node->type == LAYER_FFN)
+        ffn_resize_batch(node->ffn, batch_size / node->ffn->seq_len);
+
+}
+
+static void node_forward(LayerNode *node, const Matrix *input, bool prediction)
+{
+    if (node->type == LAYER_DENSE)
+        forward(node->dense, input, prediction);
+    else if (node->type == LAYER_ATTENTION)
+        attention_forward(node->attention, input, prediction);
+    else if (node->type == LAYER_FFN)
+        ffn_forward(node->ffn, input, prediction);
+}
+
+static void node_backward(LayerNode *node, Matrix *gradient, bool skip_input_grad)
+{
+    if (node->type == LAYER_DENSE)
+    {
+        backward(node->dense, gradient, skip_input_grad);
+        
+    }
+
+    else if (node->type == LAYER_ATTENTION)
+    {
+        attention_backward(node->attention, gradient, skip_input_grad);
+        
+
+    }
+    else if(node->type == LAYER_FFN)
+    {
+        ffn_backward(node->ffn, gradient, skip_input_grad);
+        
+    }
+}
+
+static void node_step(LayerNode *node, Optimizer *opt)
+{
+   
+  if (node->type == LAYER_DENSE) {   
+        optimizer_step(opt, node->dense);
+    
+    } else if (node->type == LAYER_ATTENTION) {
+        optimizer_step(opt, node->attention->q_proj);
+        optimizer_step(opt, node->attention->k_proj);
+        optimizer_step(opt, node->attention->v_proj);
+        optimizer_step(opt, node->attention->o_proj);
+        layernorm_step(node->attention->layer_norm, opt, node->attention->batch_size * node->attention->seq_len);
+    } else if (node->type == LAYER_FFN) {
+        optimizer_step(opt, node->ffn->fc1);
+        optimizer_step(opt, node->ffn->fc2);
+        layernorm_step(node->ffn->layer_norm, opt, node->ffn->batch_size * node->ffn->seq_len);
+        
+    }
+}
+
+static void node_destroy(LayerNode *node)
+{
+    if (!node) return;
+    if (node->type == LAYER_DENSE)
+        destroy_dense_layer(node->dense);
+    else if (node->type == LAYER_ATTENTION)
+        destroy_attention_layer(node->attention);
+    else if (node->type == LAYER_FFN)
+        destroy_ffn_layer(node->ffn);
+    free(node);
+}
 
 Network *create_network()
 {
@@ -20,41 +142,68 @@ Network *create_network()
     network->epoch_size = 0;
     network->layers = NULL;
     network->optimizer = NULL;
+    network->needs_input_grad = false;
+    network->embedding = NULL;
 
     return network;
 }
 
+void set_embedding(Network *network, Embedding* embedding)
+{
+    network->embedding = embedding;
+}
+
 void set_batch_size(Network *network, uint32_t batch_size)
-{   
+{
     if (network->length == 0) panic("Add layers before setting batch size", NEURC_ALLOC_ERROR);
-    
-    network->batch_size = batch_size; 
+
+    network->batch_size = batch_size;
     for (uint32_t index = 0; index < network->length; index++)
     {
-        layer_resize_batch(network->layers[index], batch_size);
+        node_resize_batch(network->layers[index], batch_size);
     }
 }
 
-void add_layer(Network *network, Shape shape, Activations activation)
+void add_layer(Network *network, Shape shape, Activations activation, LayerType layer_type)
 {
     if (!network) return;
 
-    if (network->length > 0 && network->layers[network->length - 1]->output_count != shape.input)
+    uint32_t expected_in = (layer_type == LAYER_DENSE) ? shape.input : shape.embed_dim;
+    if (network->length > 0 && node_output_dim(network->layers[network->length - 1]) != expected_in)
         panic("Current Layer Input does not match with Previous Layer Output", NEURC_INCORRECT_SHAPE);
-  
-    Layer **tmp = realloc(network->layers, (network->length + 1) * sizeof(Layer *));
-    if (!tmp) return; 
+
+    LayerNode **tmp = realloc(network->layers, (network->length + 1) * sizeof(LayerNode *));
+    if (!tmp) return;
 
     network->layers = tmp;
 
-    network->layers[network->length] = create_layer(
-        shape.input,
-        shape.output,
-        activation
-    );
+    LayerNode *node = calloc(1, sizeof(LayerNode));
+    if (!node) panic("Create LayerNode", NEURC_ALLOC_ERROR);
 
-    assert_created_layer(network->layers[network->length]);
+    node->type = layer_type;
+    if (layer_type == LAYER_DENSE)
+    {
+        node->dense = create_dense_layer(shape.input, shape.output, activation);
+    }
+    else if (layer_type == LAYER_ATTENTION)
+    {
+        node->attention = create_attention_layer(shape.embed_dim, shape.seq_len, shape.num_heads, activation);
+    }
+    else if (layer_type == LAYER_FFN)
+    {
+        node->ffn = create_ffn_layer(shape.embed_dim, shape.hidden_dim ,shape.seq_len, activation);
+    }
+
+
+    network->layers[network->length] = node;
     network->length++;
+}
+
+void set_learning_rate(Network *network, m_float lr)
+{
+    if (!network || !network->optimizer) return;
+    network->optimizer->learning_rate = lr;
+    
 }
 
 void destroy_network(Network *network)
@@ -62,135 +211,76 @@ void destroy_network(Network *network)
     if (!network) return;
 
     for (uint32_t i = 0; i < network->length; i++) {
-        destroy_layer(network->layers[i]);
+        node_destroy(network->layers[i]);
     }
 
-    if(network->layers) free(network->layers);
-    if(network->optimizer) free(network->optimizer);
+    if (network->layers) free(network->layers);
+    if (network->optimizer) free(network->optimizer);
+    if(network->embedding) destroy_embedding(network->embedding);
     free(network);
 }
 
-void train(Network *network, Matrix *input, Matrix *target, uint32_t epoch_size)
+void network_forward(Network *network, Matrix *input)
 {
-    if (!network || !input || !target) panic("Train", NEURC_ALLOC_ERROR);
-    if (input->row_size != target->row_size) panic("Train Input/Target Row Mismatch", NEURC_INCORRECT_SHAPE);
-
-    uint32_t total_samples = input->row_size;
-    
-    uint32_t configured_batch = network->batch_size;
-    if (configured_batch == 0 || configured_batch > total_samples) {
-        configured_batch = total_samples;
-        set_batch_size(network, configured_batch);
-    }
-
-    network->epoch_size = epoch_size;
-
-    
-    Matrix *full_batch_x  = mat_create(configured_batch, input->col_size, NULL);
-    Matrix *full_batch_y  = mat_create(configured_batch, target->col_size, NULL);
-    Matrix *full_gradient = mat_create(configured_batch, target->col_size, NULL);
-
-    struct timespec start_time, current_time;
-    clock_gettime(CLOCK_MONOTONIC, &start_time);
-
-    for (uint32_t epoch = 0; epoch < epoch_size; epoch++)
-    {
-        m_float epoch_loss = 0.0;
-        uint32_t batch_count = 0;
-
-        for (uint32_t start = 0; start < total_samples; start += configured_batch)
-        {
-            uint32_t current_batch = (start + configured_batch <= total_samples)
-                                     ? configured_batch
-                                     : (total_samples - start);
-
-            bool is_partial_batch = (current_batch != configured_batch);
-
-            
-            if (network->layers[0]->batch_size != current_batch) {
-                for (uint32_t index = 0; index < network->length; index++) {
-                    layer_resize_batch(network->layers[index], current_batch);
-                }
-            }
-
-            
-            Matrix *batch_x  = is_partial_batch ? mat_create(current_batch, input->col_size, NULL)  : full_batch_x;
-            Matrix *batch_y  = is_partial_batch ? mat_create(current_batch, target->col_size, NULL) : full_batch_y;
-            Matrix *gradient = is_partial_batch ? mat_create(current_batch, target->col_size, NULL) : full_gradient;
-
-            mat_slice_rows(input, batch_x, start, current_batch);
-            mat_slice_rows(target, batch_y, start, current_batch);
-
-            
-            for (uint32_t index = 0; index < network->length; index++)
-            {
-                if (index == 0) 
-                    forward(network->layers[index], batch_x, FORWARD_TRANING);
-                else
-                    forward(network->layers[index], network->layers[index - 1]->post_activation, FORWARD_TRANING);
-            }
-
-            gradient_loss(network->layers[network->length - 1]->post_activation, batch_y, gradient);
-            m_float batch_loss = mean_square_error(network->layers[network->length - 1]->post_activation, batch_y);
-            epoch_loss += batch_loss;
-            batch_count++;
-
-            
-            if (network->optimizer->type == OPT_ADAM) {
-                network->optimizer->t++;
-            }
-
-            
-            for (uint32_t index = network->length; index-- > 0; )
-            {
-                bool is_first_layer = (index == 0);
-                if (index == network->length - 1) 
-                    backward(network->layers[index], gradient, is_first_layer);
-                else
-                    backward(network->layers[index], network->layers[index + 1]->dX, is_first_layer);
-
-                optimizer_step(network->optimizer, network->layers[index]);
-            }
-
-            
-            if (is_partial_batch) {
-                mat_destroy(gradient);
-                mat_destroy(batch_x);
-                mat_destroy(batch_y);
-            }
+    if (node_batch_size(network->layers[0]) != input->row_size) {
+        for (uint32_t index = 0; index < network->length; index++) {
+            node_resize_batch(network->layers[index], input->row_size);
         }
-
-        network->batch_size = configured_batch;
-        network->loss = epoch_loss / (m_float)batch_count;
-        clock_gettime(CLOCK_MONOTONIC, &current_time);
-        double elapsed_seconds = (current_time.tv_sec - start_time.tv_sec) +
-                                 (current_time.tv_nsec - start_time.tv_nsec) / 1e9;
-        
-        print_layer(network->layers[network->length - 1], network->optimizer, epoch, epoch_size, network->loss, elapsed_seconds, false);
     }
 
-    
-    mat_destroy(full_gradient);
-    mat_destroy(full_batch_x);
-    mat_destroy(full_batch_y);
-
-    printf("\033[?25h");
+    const Matrix *prev = input;
+    for (uint32_t index = 0; index < network->length; index++)
+    {
+        node_forward(network->layers[index], prev, FORWARD_TRANING);
+        prev = node_output(network->layers[index]);
+    }
 }
+
+void network_backward(Network *network, Matrix *gradient)
+{
+    Matrix *grad = gradient;
+    for (uint32_t index = network->length; index-- > 0; )
+    {
+        bool skip_input_grad = (index == 0 && !network->needs_input_grad);
+        node_backward(network->layers[index], grad, skip_input_grad);
+        grad = node_dx(network->layers[index]);
+    }
+}
+
+void network_step(Network *network)
+{
+    if (network->optimizer->type == OPT_ADAM) {
+        network->optimizer->t++;
+    }
+
+    for (uint32_t index = network->length; index-- > 0; )
+        node_step(network->layers[index], network->optimizer);
+    
+  
+}
+
+Matrix *network_output(Network *network)
+{
+    if (!network || network->length == 0) panic("network_output", NEURC_ALLOC_ERROR);
+    return node_output(network->layers[network->length - 1]);
+}
+
+
+
 Matrix *predict(Network *network, const Matrix *input)
 {
     if (network == NULL || network->length == 0)
         panic("Predict: network has no layers", NEURC_ALLOC_ERROR);
     assert_matrix_is_allocated(input);
 
+    const Matrix *prev = input;
     for (uint32_t index = 0; index < network->length; index++)
     {
-        if (index == 0)
-            forward(network->layers[index], input, FORWARD_PREDICT);
-        else
-            forward(network->layers[index], network->layers[index - 1]->post_activation, FORWARD_PREDICT);
+        node_forward(network->layers[index], prev, FORWARD_PREDICT);
+        prev = node_output(network->layers[index]);
     }
 
-    Matrix *output = network->layers[network->length - 1]->post_activation;
+    Matrix *output = node_output(network->layers[network->length - 1]);
 
     if (output->row_size != input->row_size)
         panic("Predict: output rows do not match input rows", NEURC_INCORRECT_SHAPE);
@@ -200,24 +290,21 @@ Matrix *predict(Network *network, const Matrix *input)
 
 m_float evaluate_mse(Network *network, const Matrix *x, const Matrix *y)
 {
-
-
     Matrix *pred = predict(network, x);
     assert_matrixes_have_identical_shape(pred, y);
     m_float sum_of = 0;
-    for(uint32_t i=0; i< pred->row_size; i++)
+    for (uint32_t i = 0; i < pred->row_size; i++)
     {
-        for(uint32_t j=0; j< pred->col_size; j++)
+        for (uint32_t j = 0; j < pred->col_size; j++)
         {
             m_float diff = get_element(pred, i, j) - get_element(y, i, j);
             sum_of += diff * diff;
         }
     }
     return sum_of / get_size(y);
-
 }
 
-m_float evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y,m_float threshold)
+m_float evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y, m_float threshold)
 {
     Matrix *pred = predict(network, x);
     assert_matrixes_have_identical_shape(pred, y);
@@ -236,7 +323,6 @@ m_float evaluate_accuracy(Network *network, const Matrix *x, const Matrix *y,m_f
     }
 
     return (m_float)correct / (m_float)pred->row_size;
-
 }
 
 uint32_t argmax_row(const Matrix *m, uint32_t row)
@@ -268,5 +354,13 @@ m_float evaluate_accuracy_argmax(Network *network, const Matrix *x, const Matrix
 void set_optimizer(Network *network, Optimizer *opt)
 {
     if (!network->optimizer) network->optimizer = malloc(sizeof(Optimizer));
-    *network->optimizer = *opt;   
+    *network->optimizer = *opt;
+}
+
+void network_tie_weights(Network *network, Embedding *embed)
+{
+    if (!network || network->length == 0 || !embed) panic("network_tie_weights", NEURC_INCORRECT_ARGS);
+    LayerNode *last = network->layers[network->length - 1];
+    if (last->type != LAYER_DENSE) panic("Last layer must be DENSE for weight tying", NEURC_INCORRECT_ARGS);
+    tie_dense_weights(last->dense, embed->table, embed->dTable);
 }

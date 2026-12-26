@@ -10,8 +10,6 @@
 #include <stdint.h>
 
 
-
-
 typedef struct {
     uint32_t input_count;
     uint32_t output_count;
@@ -29,20 +27,32 @@ typedef struct {
     Matrix *vB;
     Matrix *mW;
     Matrix *mB;
-    Activations activation_type;
+    Activations activation;
     m_float (*activation_function)(m_float);
     m_float (*derivative_function)(m_float);
-} Layer;
 
-Layer *create_layer(uint32_t input_count, uint32_t output_count, Activations activation_func);
-void layer_resize_batch(Layer *layer, uint32_t new_batch_size);
-void assign_activation(Layer *layer);
-void assert_created_layer(Layer *layer);
-void destroy_layer(Layer *layer);
+    // Tie Embedding
+    bool is_tied;
+    Matrix *tied_weights; // Embedding->table (vocab_size x dim)
+    Matrix *tied_dW;      // Embedding->dTable  (vocab_size x dim)
+} DenseLayer;
 
-void forward(Layer *layer, const Matrix *input, bool prediction);
-void backward(Layer *layer, Matrix *gradient, bool is_first_layer);
 
+
+
+
+
+
+
+void layer_resize_batch(DenseLayer *layer, uint32_t new_batch_size);
+void assign_activation(DenseLayer *layer);
+DenseLayer *create_dense_layer(uint32_t input_count, uint32_t output_count, Activations activation);
+void destroy_dense_layer(DenseLayer *layer);
+
+
+void forward(DenseLayer *layer, const Matrix *input, bool prediction);
+void backward(DenseLayer *layer, Matrix *gradient, bool skip_input_grad);
+void tie_dense_weights(DenseLayer *layer, Matrix *embed_table, Matrix *embed_dTable);
 
 
 #endif

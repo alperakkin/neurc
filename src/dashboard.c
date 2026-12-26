@@ -4,6 +4,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include "dashboard.h"
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -25,10 +26,10 @@ static void record_loss(m_float loss) {
 
 static int get_terminal_width(void) {
     struct winsize w;
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == 0 && w.ws_col >= 84) {
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == 0 && w.ws_col >= 114) {
         return (int)w.ws_col;
     }
-    return 100;
+    return 114;
 }
 
 static void print_repeat(const char *str, int count) {
@@ -54,18 +55,25 @@ void training_ui_finish(void) {
     fflush(stdout);
 }
 
-void print_activation_type(Activations type)
-{
-    printf(ANSI_BOLD "Activation : " ANSI_RESET);
-    switch (type)
-    {
-    case SIGMOID: printf(ANSI_GREEN "SIGMOID" ANSI_RESET); break;
-    case RELU:    printf(ANSI_GREEN "RELU" ANSI_RESET);    break;
-    case TANH:    printf(ANSI_GREEN "TANH" ANSI_RESET);    break;
-    case SOFTMAX: printf(ANSI_GREEN "SOFTMAX" ANSI_RESET); break;
-    default:      printf(ANSI_RED "Undefined" ANSI_RESET); break;
+static const char *get_activation_name(Activations type) {
+    switch (type) {
+        case SIGMOID: return "SIGMOID";
+        case RELU:    return "RELU";
+        case TANH:    return "TANH";
+        case SOFTMAX: return "SOFTMAX";
+        case LINEAR:  return "LINEAR";
+        case GELU:    return "GELU";
+        default:      return "UNDEF";
     }
-    printf("\n");
+}
+
+void print_activation(Activations type) {
+    const char *name = get_activation_name(type);
+    if (strcmp(name, "UNDEF") == 0) {
+        printf(ANSI_BOLD "Activation : " ANSI_RESET ANSI_RED "Undefined\n" ANSI_RESET);
+    } else {
+        printf(ANSI_BOLD "Activation : " ANSI_RESET ANSI_GREEN "%s\n" ANSI_RESET, name);
+    }
 }
 
 static const char *get_optimizer_name(OptimizerType type) {
@@ -77,66 +85,178 @@ static const char *get_optimizer_name(OptimizerType type) {
     }
 }
 
-static void print_matrix_summary(const char *label, const Matrix *m, const char *color, int inner_width)
-{
-    char measure_buf[256];
+static const char *get_layer_type_name(LayerType type) {
+    switch (type) {
+        case LAYER_DENSE:     return "DENSE";
+        case LAYER_ATTENTION: return "ATTENTION";
+        case LAYER_FFN:       return "FFN";
+        default:              return "UNKNOWN";
+    }
+}
 
-    if (!m || !m->data) {
-        int cols = snprintf(measure_buf, sizeof(measure_buf), "  %-16s | NULL / Empty", label);
-        printf(ANSI_CYAN "│" ANSI_RESET "  %s%-16s" ANSI_RESET " │ " ANSI_DIM "NULL / Empty" ANSI_RESET, color, label);
-        print_padded_end(inner_width, cols);
+static uint32_t get_layer_params(const LayerNode *node) {
+    if (!node) return 0;
+    if (node->type == LAYER_DENSE && node->dense) {
+        uint32_t a = node->dense->input_count;
+        uint32_t b = node->dense->output_count;
+        return (a * b) + b;
+    } else if (node->type == LAYER_ATTENTION && node->attention) {
+        uint32_t d = node->attention->embed_dim;
+        return 4 * ((d * d) + d) + (2 * d);
+    } else if (node->type == LAYER_FFN && node->ffn) {
+        uint32_t d = node->ffn->embed_dim;
+        uint32_t h = node->ffn->hidden_dim;
+        return (d * h) + h + (h * d) + d + (2 * d);
+    }
+    return 0;
+}
+
+static uint32_t get_network_params(const Network *network) {
+    if (!network || !network->layers) return 0;
+    uint32_t total = 0;
+    for (uint32_t i = 0; i < network->length; i++) {
+        total += get_layer_params(network->layers[i]);
+    }
+    return total;
+}
+
+static void matrix_stats_update(const Matrix *m, double *sum, double *sq_sum, uint64_t *count, int *has_nan) {
+    if (!m || !m->data) return;
+    uint32_t total = m->row_size * m->col_size;
+    for (uint32_t i = 0; i < total; i++) {
+        double val = (double)m->data[i];
+        if (isnan(val) || isinf(val)) {
+            *has_nan = 1;
+            continue;
+        }
+        *sum += val;
+        *sq_sum += val * val;
+        (*count)++;
+    }
+}
+
+static void calc_std_norm(double sum, double sq_sum, uint64_t count, double *out_std, double *out_norm) {
+    if (count == 0) {
+        *out_std = 0.0;
+        *out_norm = 0.0;
         return;
     }
+    double mean = sum / (double)count;
+    double var = (sq_sum / (double)count) - (mean * mean);
+    if (var < 0.0) var = 0.0;
+    *out_std = sqrt(var);
+    *out_norm = sqrt(sq_sum);
+}
 
-    uint32_t total = m->row_size * m->col_size;
-    m_float min_v = m->data[0];
-    m_float max_v = m->data[0];
-    m_float sum   = 0.0;
-    int has_nan   = 0;
+static void print_layer_summary_row(uint32_t idx, const LayerNode *node, int inner_width) {
+    char measure_buf[256];
+    char shape_buf[32];
+    const char *name = get_layer_type_name(node->type);
+    const char *act_name = "-";
+    uint32_t params = get_layer_params(node);
 
-    for (uint32_t i = 0; i < total; i++) {
-        m_float val = m->data[i];
-        if (isnan(val) || isinf(val)) has_nan = 1;
-        if (val < min_v) min_v = val;
-        if (val > max_v) max_v = val;
-        sum += val;
+    double w_sum = 0.0, w_sq = 0.0;
+    uint64_t w_cnt = 0;
+    int w_nan = 0;
+
+    double g_sum = 0.0, g_sq = 0.0;
+    uint64_t g_cnt = 0;
+    int g_nan = 0;
+
+    if (node->type == LAYER_DENSE && node->dense) {
+        snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->dense->input_count, node->dense->output_count);
+        act_name = get_activation_name(node->dense->activation);
+        const Matrix *W = node->dense->is_tied ? node->dense->tied_weights : node->dense->weights;
+        const Matrix *dW = node->dense->is_tied ? node->dense->tied_dW : node->dense->dW;
+        matrix_stats_update(W, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+    } else if (node->type == LAYER_ATTENTION && node->attention) {
+        snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->attention->embed_dim, node->attention->seq_len);
+        act_name =get_activation_name(node->attention->activation);
+        matrix_stats_update(node->attention->q_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->k_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->v_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->o_proj->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->attention->q_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->attention->k_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->attention->v_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->attention->o_proj->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+    } else if (node->type == LAYER_FFN && node->ffn) {
+        snprintf(shape_buf, sizeof(shape_buf), "%ux%u", node->ffn->embed_dim, node->ffn->hidden_dim);
+        act_name =get_activation_name(node->ffn->activation);
+        matrix_stats_update(node->ffn->fc1->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->ffn->fc2->weights, &w_sum, &w_sq, &w_cnt, &w_nan);
+        matrix_stats_update(node->ffn->fc1->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+        matrix_stats_update(node->ffn->fc2->dW, &g_sum, &g_sq, &g_cnt, &g_nan);
+    } else {
+        snprintf(shape_buf, sizeof(shape_buf), "-");
     }
 
-    m_float mean_v = (total > 0) ? (sum / total) : 0.0;
+    double w_std = 0.0, w_norm = 0.0;
+    double g_std = 0.0, g_norm = 0.0;
+    calc_std_norm(w_sum, w_sq, w_cnt, &w_std, &w_norm);
+    calc_std_norm(g_sum, g_sq, g_cnt, &g_std, &g_norm);
 
-    const char *status_plain = "";
-    if (has_nan) {
-        status_plain = "  [! NaN/Inf !]";
-    } else if (fabs(min_v) < 1e-9 && fabs(max_v) < 1e-9) {
-        status_plain = "  [All Zeros]";
-    }
+    const char *flag = (w_nan || g_nan) ? " [!NaN!]" : "";
+
+    char w_buf[40];
+    char g_buf[40];
+    snprintf(w_buf, sizeof(w_buf), "%8.4f / %9.4f", w_std, w_norm);
+    snprintf(g_buf, sizeof(g_buf), "%8.4f / %9.4f", g_std, g_norm);
 
     int cols = snprintf(measure_buf, sizeof(measure_buf),
-                        "  %-16s | (%4u x %-4u) | min: %8.4f | max: %8.4f | mean: %8.4f%s",
-                        label, m->row_size, m->col_size, (double)min_v, (double)max_v, (double)mean_v, status_plain);
+                        "  #%02u %-9s | %-9s | %-7s | %7u | %-20s | %-20s%s",
+                        idx, name, shape_buf, act_name, params, w_buf, g_buf, flag);
 
-    printf(ANSI_CYAN "│" ANSI_RESET "  %s%-16s" ANSI_RESET " │ " ANSI_DIM "(%4u x %-4u)" ANSI_RESET
-           " │ min: %8.4f │ max: %8.4f │ mean: %8.4f",
-           color, label, m->row_size, m->col_size, (double)min_v, (double)max_v, (double)mean_v);
+    printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_DIM "#%02u" ANSI_RESET " " ANSI_MAGENTA "%-9s" ANSI_RESET
+           " │ " ANSI_CYAN "%-9s" ANSI_RESET
+           " │ " ANSI_GREEN "%-7s" ANSI_RESET
+           " │ " ANSI_YELLOW "%7u" ANSI_RESET
+           " │ %-20s │ %-20s",
+           idx, name, shape_buf, act_name, params, w_buf, g_buf);
 
-    if (has_nan) {
-        printf("  " ANSI_RED ANSI_BOLD "[! NaN/Inf !]" ANSI_RESET);
-    } else if (fabs(min_v) < 1e-9 && fabs(max_v) < 1e-9) {
-        printf("  " ANSI_DIM "[All Zeros]" ANSI_RESET);
+    if (w_nan || g_nan) {
+        printf(ANSI_RED ANSI_BOLD " [!NaN!]" ANSI_RESET);
     }
 
     print_padded_end(inner_width, cols);
 }
 
-static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs, int inner_width) {
-    char suffix[64];
+static void format_duration(char *buf, size_t size, double seconds) {
+    if (seconds < 0.0 || isnan(seconds) || isinf(seconds)) {
+        snprintf(buf, size, "--:--");
+        return;
+    }
+    uint32_t total = (uint32_t)seconds;
+    uint32_t h = total / 3600;
+    uint32_t m = (total % 3600) / 60;
+    uint32_t s = total % 60;
+    if (h > 0) {
+        snprintf(buf, size, "%uh %02um %02us", h, m, s);
+    } else {
+        snprintf(buf, size, "%02um %02us", m, s);
+    }
+}
+
+static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs, double elapsed_time, int inner_width) {
+    char eta_buf[32];
+    if (current_epoch > 0 && current_epoch < total_epochs) {
+        double eta_sec = (elapsed_time / (double)current_epoch) * (double)(total_epochs - current_epoch);
+        format_duration(eta_buf, sizeof(eta_buf), eta_sec);
+    } else if (current_epoch >= total_epochs && total_epochs > 0) {
+        snprintf(eta_buf, sizeof(eta_buf), "00m 00s");
+    } else {
+        snprintf(eta_buf, sizeof(eta_buf), "--:--");
+    }
+
+    char suffix[96];
     m_float progress = (total_epochs > 0) ? (m_float)current_epoch / (m_float)total_epochs : 0.0;
     if (progress > 1.0) progress = 1.0;
 
-    int suffix_cols = snprintf(suffix, sizeof(suffix), "] %5.1f%% (%u/%u)  ",
-                               (double)(progress * 100.0), current_epoch, total_epochs);
+    int suffix_cols = snprintf(suffix, sizeof(suffix), "] %5.1f%% (%u/%u) ETA: %s  ",
+                               (double)(progress * 100.0), current_epoch, total_epochs, eta_buf);
 
-    const int prefix_cols = 16; 
+    const int prefix_cols = 16;
     int bar_width = inner_width - prefix_cols - suffix_cols;
     if (bar_width < 10) bar_width = 10;
 
@@ -150,8 +270,8 @@ static void print_progress_bar(uint32_t current_epoch, uint32_t total_epochs, in
             printf(ANSI_DIM "░");
         }
     }
-    printf(ANSI_RESET ANSI_CYAN "] " ANSI_BOLD ANSI_YELLOW "%5.1f%%" ANSI_RESET " (%u/%u)  ",
-           (double)(progress * 100.0), current_epoch, total_epochs);
+    printf(ANSI_RESET ANSI_CYAN "] " ANSI_BOLD ANSI_YELLOW "%5.1f%%" ANSI_RESET " (%u/%u) ETA: " ANSI_CYAN "%s" ANSI_RESET "  ",
+           (double)(progress * 100.0), current_epoch, total_epochs, eta_buf);
 
     print_padded_end(inner_width, prefix_cols + bar_width + suffix_cols);
 }
@@ -189,7 +309,6 @@ static void print_loss_chart(int inner_width) {
            (double)max_l, (double)min_l, (double)loss_history[loss_count - 1]);
     print_padded_end(inner_width, title_cols);
 
-    
     const int y_axis_cols = 11;
     const int right_margin = 2;
     int plot_width = inner_width - y_axis_cols - right_margin;
@@ -232,19 +351,19 @@ static void print_loss_chart(int inner_width) {
     }
 }
 
-void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time, int show_matrices)
-{
-    if (!layer) {
-        printf(ANSI_RED "[Error: NULL Layer]\n" ANSI_RESET);
+void print_network(const Network *network, uint32_t epoch, uint32_t total_epochs, m_float loss, double elapsed_time) {
+    if (!network || network->length == 0 || !network->layers) {
+        printf(ANSI_RED "[Error: NULL or Empty Network]\n" ANSI_RESET);
         return;
     }
 
-   if (epoch == 0) {
-    loss_count = 0;
-    printf(ANSI_CLEAR_SCREEN ANSI_HIDE_CURSOR);
-    fflush(stdout);
+    const Optimizer *opt = network->optimizer;
+
+    if (epoch == 0) {
+        loss_count = 0;
+        printf(ANSI_CLEAR_SCREEN ANSI_HIDE_CURSOR);
+        fflush(stdout);
     }
- 
 
     record_loss(loss);
 
@@ -258,66 +377,34 @@ void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint3
 
     printf(ANSI_CURSOR_HOME);
 
-    uint32_t total_params = (layer->input_count * layer->output_count) + layer->output_count;
+    uint32_t total_params = get_network_params(network);
 
-    
     printf(ANSI_CYAN ANSI_BOLD "╭");
     print_repeat("─", inner_width);
     printf("╮\n" ANSI_RESET);
 
-    
     char header_measure[256];
     int header_cols = snprintf(header_measure, sizeof(header_measure),
-                               " EPOCH: %-6u | LOSS: %-12.6f | Shape: (%4u -> %-4u) | Params: %-9u",
-                               epoch, (double)loss, layer->input_count, layer->output_count, total_params);
+                               " LAYERS: %-3u | EPOCH: %-6u | LOSS: %-12.6f | Params: %-9u | Threads: %-3d | Time: %.2fs",
+                               network->length, epoch, (double)loss, total_params, num_threads, elapsed_time);
 
-    printf(ANSI_CYAN ANSI_BOLD "│" ANSI_RESET " EPOCH: %-6u │ LOSS: ", epoch);
+    printf(ANSI_CYAN ANSI_BOLD "│" ANSI_RESET " LAYERS: %-3u │ EPOCH: %-6u │ LOSS: ",
+           network->length, epoch);
     if (isnan(loss) || isinf(loss)) {
         printf(ANSI_RED "%-12.6f" ANSI_RESET, (double)loss);
     } else {
         printf(ANSI_YELLOW "%-12.6f" ANSI_RESET, (double)loss);
     }
-    printf(" │ Shape: (%4u -> %-4u) │ Params: %-9u",
-           layer->input_count, layer->output_count, total_params);
+    printf(" │ Params: %-9u │ Threads: " ANSI_MAGENTA "%-3d" ANSI_RESET " │ Time: " ANSI_CYAN "%.2fs" ANSI_RESET,
+           total_params, num_threads, elapsed_time);
     print_padded_end(inner_width, header_cols);
 
-    
     printf(ANSI_CYAN "├");
     print_repeat("─", inner_width);
     printf("┤\n" ANSI_RESET);
 
-    
-    print_progress_bar(epoch, total_epochs, inner_width);
+    print_progress_bar(epoch, total_epochs, elapsed_time, inner_width);
 
-    
-    printf(ANSI_CYAN "├");
-    print_repeat("─", inner_width);
-    printf("┤\n" ANSI_RESET);
-
-    
-    const char *act_name = "Undefined";
-    const char *act_color = ANSI_RED;
-    switch (layer->activation_type) {
-        case SIGMOID: act_name = "SIGMOID"; act_color = ANSI_GREEN; break;
-        case RELU:    act_name = "RELU";    act_color = ANSI_GREEN; break;
-        case TANH:    act_name = "TANH";    act_color = ANSI_GREEN; break;
-        case SOFTMAX: act_name = "SOFTMAX"; act_color = ANSI_GREEN; break;
-        default: break;
-    }
-
-    char info_measure[256];
-    int info_cols = snprintf(info_measure, sizeof(info_measure),
-                             "  Activation : %-8s | Batch: %-5u | Threads: %-3d | Time: %.2fs",
-                             act_name, layer->batch_size, num_threads, elapsed_time);
-
-    printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_BOLD "Activation : " ANSI_RESET "%s%-8s" ANSI_RESET
-           " │ " ANSI_BOLD "Batch: " ANSI_RESET ANSI_YELLOW "%-5u" ANSI_RESET
-           " │ " ANSI_BOLD "Threads: " ANSI_RESET ANSI_MAGENTA "%-3d" ANSI_RESET
-           " │ " ANSI_BOLD "Time: " ANSI_RESET ANSI_CYAN "%.2fs" ANSI_RESET,
-           act_color, act_name, layer->batch_size, num_threads, elapsed_time);
-    print_padded_end(inner_width, info_cols);
-
-    
     char opt_measure[256];
     int opt_cols = 0;
     if (opt) {
@@ -337,68 +424,41 @@ void print_layer(const Layer *layer, const Optimizer *opt, uint32_t epoch, uint3
     }
     print_padded_end(inner_width, opt_cols);
 
-    
     printf(ANSI_CYAN "├");
     print_repeat("─", inner_width);
     printf("┤\n" ANSI_RESET);
 
-    if (!show_matrices) {
-        print_matrix_summary("Weights",         layer->weights,         ANSI_MAGENTA, inner_width);
-        print_matrix_summary("Bias",            layer->bias,            ANSI_MAGENTA, inner_width);
-        print_matrix_summary("Pre-Activation",  layer->pre_activation,  ANSI_CYAN,    inner_width);
-        print_matrix_summary("Post-Activation", layer->post_activation, ANSI_CYAN,    inner_width);
-        print_matrix_summary("Delta (Grad)",    layer->delta,           ANSI_YELLOW,  inner_width);
-        print_matrix_summary("Grad dW",         layer->dW,              ANSI_DIM,     inner_width);
-        print_matrix_summary("Grad dB",         layer->dB,              ANSI_DIM,     inner_width);
-        print_matrix_summary("Grad dX",         layer->dX,              ANSI_DIM,     inner_width);
+    char tbl_hdr[256];
+    int tbl_cols = snprintf(tbl_hdr, sizeof(tbl_hdr),
+                            "  %-13s | %-9s | %-7s | %7s | %-20s | %-20s",
+                            "Layer", "Shape", "Act", "Params", "W (std / norm)", "dW (std / norm)");
+    printf(ANSI_CYAN "│" ANSI_RESET "  " ANSI_BOLD "%-13s" ANSI_RESET
+           " │ " ANSI_BOLD "%-9s" ANSI_RESET
+           " │ " ANSI_BOLD "%-7s" ANSI_RESET
+           " │ " ANSI_BOLD "%7s" ANSI_RESET
+           " │ " ANSI_BOLD "%-20s" ANSI_RESET
+           " │ " ANSI_BOLD "%-20s" ANSI_RESET,
+           "Layer", "Shape", "Act", "Params", "W (std / norm)", "dW (std / norm)");
+    print_padded_end(inner_width, tbl_cols);
 
-        
-        printf(ANSI_CYAN "├");
-        print_repeat("─", inner_width);
-        printf("┤\n" ANSI_RESET);
-
-        
-        print_loss_chart(inner_width);
-
-        
-        printf(ANSI_CYAN ANSI_BOLD "╰");
-        print_repeat("─", inner_width);
-        printf("╯\n" ANSI_RESET);
-    } else {
-        printf(ANSI_CYAN ANSI_BOLD "╰");
-        print_repeat("─", inner_width);
-        printf("╯\n" ANSI_RESET);
-
-        printf(ANSI_MAGENTA ANSI_BOLD "\n▸ Weights:\n" ANSI_RESET);
-        mat_print_limit(layer->weights, MAT_PRINT_ALL);
-
-        printf(ANSI_MAGENTA ANSI_BOLD "\n▸ Bias:\n" ANSI_RESET);
-        mat_print_limit(layer->bias, MAT_PRINT_ALL);
-
-        printf(ANSI_CYAN ANSI_BOLD "\n▸ Pre-Activation:\n" ANSI_RESET);
-        mat_print_limit(layer->pre_activation, MAT_PRINT_ALL);
-
-        printf(ANSI_CYAN ANSI_BOLD "\n▸ Post-Activation:\n" ANSI_RESET);
-        mat_print_limit(layer->post_activation, MAT_PRINT_ALL);
-
-        printf(ANSI_YELLOW ANSI_BOLD "\n▸ Delta:\n" ANSI_RESET);
-        mat_print_limit(layer->delta, MAT_PRINT_ALL);
-
-        printf(ANSI_DIM ANSI_BOLD "\n▸ dW:\n" ANSI_RESET);
-        mat_print_limit(layer->dW, MAT_PRINT_ALL);
-
-        printf(ANSI_DIM ANSI_BOLD "\n▸ dB:\n" ANSI_RESET);
-        mat_print_limit(layer->dB, MAT_PRINT_ALL);
-
-        printf(ANSI_DIM ANSI_BOLD "\n▸ dX:\n" ANSI_RESET);
-        mat_print_limit(layer->dX, MAT_PRINT_ALL);
+    for (uint32_t i = 0; i < network->length; i++) {
+        print_layer_summary_row(i, network->layers[i], inner_width);
     }
+
+    printf(ANSI_CYAN "├");
+    print_repeat("─", inner_width);
+    printf("┤\n" ANSI_RESET);
+
+    print_loss_chart(inner_width);
+
+    printf(ANSI_CYAN ANSI_BOLD "╰");
+    print_repeat("─", inner_width);
+    printf("╯\n" ANSI_RESET);
 
     fflush(stdout);
 }
 
-void mat_print_limit(const Matrix *m, uint32_t max_rows)
-{
+void mat_print_limit(const Matrix *m, uint32_t max_rows) {
     if (m == NULL) {
         printf(ANSI_RED "[Matrix: NULL]\n" ANSI_RESET);
         return;
