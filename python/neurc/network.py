@@ -185,7 +185,6 @@ class Net:
             net.hyper_parameters = HyperParameters()
 
         c_net = ptr.contents
-        net._batch_size = c_net.batch_size
 
         if c_net.embedding:
             net._embedding = Embedding._from_ptr(c_net.embedding, owns=False)
@@ -222,6 +221,10 @@ class Net:
                     'activation': Activations(l.activation),
                     'type': l_type
                 })
+        if net._embedding is not None and net.hyper_parameters.context_len is not None:
+            net.batch_size = net.hyper_parameters.batch_size * net.hyper_parameters.context_len
+        else:
+            net.batch_size = net.hyper_parameters.batch_size
         render_progress_bar(f"Model: {path}", c_net.length+3, c_net.length+3,
                             time.perf_counter() - t0, extra="Model Loaded!", done=True)
         return net
@@ -282,15 +285,26 @@ class Net:
             train_x = train_x.to_numpy()
         if isinstance(train_y, Matrix):
             train_y = train_y.to_numpy()
-        n_samples = len(train_x)
+
+        is_token_stream = (self._embedding is not None and train_y is None)
 
         if self._embedding is not None:
-            seq_len = train_x.shape[1]
+            if is_token_stream:
+                seq_len = self.hyper_parameters.context_len
+                offsets = np.arange(seq_len)
+                max_start = len(train_x) - seq_len - 1
+                if max_start <= 0:
+                    raise ValueError(f"Insufficient tokens: len={len(train_x)}, context_len={seq_len}")
+            else:
+                seq_len = train_x.shape[1]
+                n_samples = len(train_x)
+
             rows_per_batch = self.batch_size // seq_len
             if tie_weights:
                 self.tie_weights()
                 self._tie_weights = True
         else:
+            n_samples = len(train_x)
             rows_per_batch = self.batch_size
 
         grad = None
@@ -308,9 +322,16 @@ class Net:
         try:
             for i in range(steps):
                 last_step = i
-                idx = rng.integers(0, n_samples, size=rows_per_batch)
-                x_batch = train_x[idx]
-                y_batch = train_y[idx]
+                if is_token_stream:
+                    starts = rng.integers(0, max_start, size=rows_per_batch)
+                    idx = starts[:, None] + offsets
+                    x_batch = np.asarray(train_x[idx], dtype=np.uint32)
+                    y_batch = np.asarray(train_x[idx + 1], dtype=np.uint32)
+                else:
+                    idx = rng.integers(0, n_samples, size=rows_per_batch)
+                    x_batch = train_x[idx]
+                    y_batch = train_y[idx]
+
                 x_in = x_batch if self._embedding is not None else Matrix(x_batch.shape, x_batch)
                 logit = self.forward(x_in)
 

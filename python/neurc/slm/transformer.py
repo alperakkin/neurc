@@ -129,7 +129,8 @@ class Transformer:
         self.tokenizer.save(str(tok_path))
         self.net.save_model(str(model_path))
         if self.cache_tokens and self._cached_tokens is not None:
-            self._cached_tokens.tofile(str(cache_path))
+            if not isinstance(self._cached_tokens, np.memmap):
+                self._cached_tokens.tofile(str(cache_path))
 
     def train(self, text: str, epochs: int, from_cache: bool = False, simple_ui=False) -> None:
         tokens = None
@@ -146,12 +147,16 @@ class Transformer:
 
         n = int(len(tokens) * 0.9)
         train_tokens = tokens[:n]
-        offsets = np.arange(self.hyper_parameters.context_len)
-        starts = np.arange(len(train_tokens) - self.hyper_parameters.context_len - 1)
-        X_slm = train_tokens[starts[:, None] + offsets]
-        Y_slm = train_tokens[starts[:, None] + offsets + 1]
-        self.net.train(X_slm, Y_slm, steps=epochs, loss_fn=Loss.softmax_cross_entropy,
-                       log_every=10, use_decay=True, tie_weights=True, simple_ui=simple_ui)
+        self.net.train(
+            train_tokens,
+            None,
+            steps=epochs,
+            loss_fn=Loss.softmax_cross_entropy,
+            log_every=10,
+            use_decay=True,
+            tie_weights=True,
+            simple_ui=simple_ui,
+        )
 
     def generate(self, prompt: str, context_len: int = None, max_new_tokens: int = None, temperature: float = None, top_k: float = None, rep_penalty: float = None) -> str:
         rng = get_rng()

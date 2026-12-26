@@ -2,7 +2,7 @@
 #include "optimizer.h"
 #include "errors.h"
 #include <string.h>
-
+#include <stdio.h>
 
 
 Embedding *create_embedding(uint32_t vocab_size, uint32_t dim, uint32_t context_len)
