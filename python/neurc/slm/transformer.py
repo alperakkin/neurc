@@ -122,13 +122,18 @@ class Transformer:
             mode="r",
         )
 
-    def save(self, path: str | None = None) -> None:
+    def save(self, path: str | None = None, save_tokenizer: bool = False) -> None:
         target_name = path or self.model_name
         base, model_path, tok_path, cache_path = self._get_paths(target_name)
         base.mkdir(parents=True, exist_ok=True)
-        self.tokenizer.save(str(tok_path))
+
+        if save_tokenizer or not tok_path.exists():
+            self.tokenizer.save(str(tok_path))
+
         self.net.save_model(str(model_path))
-        if self.cache_tokens and self._cached_tokens is not None:
+
+        cache_missing_or_empty = (not cache_path.exists()) or (cache_path.stat().st_size == 0)
+        if cache_missing_or_empty and self.cache_tokens and self._cached_tokens is not None:
             if not isinstance(self._cached_tokens, np.memmap):
                 self._cached_tokens.tofile(str(cache_path))
 
@@ -160,6 +165,7 @@ class Transformer:
 
     def generate(self, prompt: str, context_len: int = None, max_new_tokens: int = None, temperature: float = None, top_k: float = None, rep_penalty: float = None) -> str:
         rng = get_rng()
+        hp = self.hyper_parameters
         input_text = f"{hp.prompt_start or ''}{prompt}{hp.prompt_end or ''}{hp.answer_start or ''}"
         prompt_ids = list(self.tokenizer.encode(input_text, show_progress=False))
 
