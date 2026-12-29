@@ -221,7 +221,8 @@ class CNetwork(Structure):
         ("layers", POINTER(CLAYERNODE_P)),
         ("optimizer", COPTIMIZER_P),
         ("needs_input_grad", BOOL),
-        ("embedding", CEMBEDDING_P)
+        ("embedding", CEMBEDDING_P),
+        ("device_type", ENUM)
     ]
 
 
@@ -271,8 +272,8 @@ mat_scatter_add_embed = _bind("mat_scatter_add_embed", None,
                               (CMATRIX_P, CMATRIX_P, UINT32_P, UINT32))
 
 # Network Methods
-# Network *create_network();
-create_network = _bind("create_network", CNETWORK_P, None)
+# Network *create_network(DeviceType device_type);
+create_network = _bind("create_network", CNETWORK_P, (ENUM,))
 # void destroy_network(Network *network);
 destroy_network = _bind("destroy_network", None, (CNETWORK_P,))
 # void set_batch_size(Network *network, uint32_t batch_size);
@@ -299,8 +300,8 @@ evaluate_accuracy_argmax = _bind(
 set_optimizer = _bind("set_optimizer", None, (CNETWORK_P, COPTIMIZER_P))
 # void save_model(const char* model_name, Network *Network);
 save_model = _bind("save_model", None, (CHAR_P, CNETWORK_P))
-# Network *load_model(const char* model_name);
-load_model = _bind("load_model", CNETWORK_P, (CHAR_P,))
+# Network *load_model(const char* model_name, DeviceType device_type);
+load_model = _bind("load_model", CNETWORK_P, (CHAR_P, ENUM))
 
 # void network_forward(Network *network, Matrix *input);
 network_forward = _bind("network_forward", None, (CNETWORK_P, CMATRIX_P))

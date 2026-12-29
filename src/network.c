@@ -9,7 +9,7 @@
 #include "errors.h"
 #include "optimizer.h"
 #include "feedforward.h"
-#include "utils.h"
+
 
 #define _POSIX_C_SOURCE 199309L
 #include <time.h>
@@ -132,7 +132,9 @@ static void node_destroy(LayerNode *node)
     free(node);
 }
 
-Network *create_network()
+
+
+Network *create_network(DeviceType device_type)
 {
     Network *network = calloc(1, sizeof(Network));
     if (!network) return NULL;
@@ -144,6 +146,8 @@ Network *create_network()
     network->optimizer = NULL;
     network->needs_input_grad = false;
     network->embedding = NULL;
+    if (device_type == GPU) gpu_init_device();
+    network->device_type = device_type;
 
     return network;
 }
@@ -217,6 +221,10 @@ void destroy_network(Network *network)
     if (network->layers) free(network->layers);
     if (network->optimizer) free(network->optimizer);
     if(network->embedding) destroy_embedding(network->embedding);
+
+    if(network->device_type == GPU) gpu_free_device();
+
+
     free(network);
 }
 

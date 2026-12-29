@@ -27,7 +27,7 @@ typedef struct {
 } ModelHeader;
 
 void save_model(const char* model_name, Network *Network);
-Network *load_model(const char* model_name);
+Network *load_model(const char* model_name, DeviceType device_type);
 
 
 

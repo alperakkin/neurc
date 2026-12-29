@@ -6,6 +6,7 @@
 #include "feedforward.h"
 #include "optimizer.h"
 #include "embedding.h"
+#include "device.h"
 
 typedef struct {
     uint32_t input;
@@ -42,10 +43,11 @@ typedef struct {
     Optimizer *optimizer;
     bool needs_input_grad;
     Embedding *embedding;
+    DeviceType device_type;
     
 } Network;
 
-Network *create_network();
+Network *create_network(DeviceType device_type);
 void destroy_network(Network *network);
 void set_batch_size(Network *network, uint32_t batch_size);
 void add_layer(Network *network, Shape shape, Activations activation, LayerType layer_type);

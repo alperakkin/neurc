@@ -11,7 +11,8 @@ typedef enum {
     NEURC_INCORRECT_ARGS,
     NEURC_TYPE_ERROR,
     NEURC_FILE_ERROR,
-    NEURC_INDEX_ERROR
+    NEURC_INDEX_ERROR,
+    NEURC_CUDA_ERROR
     
 } ErrorTypes;
 

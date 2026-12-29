@@ -325,9 +325,9 @@ void save_model(const char *model_name, Network *network)
     fclose(fp);
 }
 
-Network *load_model(const char *model_name)
+Network *load_model(const char *model_name, DeviceType device_type)
 {
-    Network *network = create_network();
+    Network *network = create_network(device_type);
     if (network == NULL) {
         panic("Failed to allocate network", NEURC_ALLOC_ERROR);
     }

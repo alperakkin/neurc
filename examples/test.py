@@ -1,39 +1,34 @@
-import re
-from pathlib import Path
-import json
-from neurc.slm.transformer import Transformer
+from neurc.network import Net, HyperParameters, DeviceType, Shape
+from neurc.optimizers import Activations
 
 
-DATASET_TXT = Path("/Users/kronnika/Desktop/test/input/dataset.txt")
-raw = DATASET_TXT.read_text(encoding="utf-8")
+def test_cpu():
+    hp = HyperParameters(device_type=DeviceType.CPU, batch_size=4)
+    net = Net(
+        layers=[{"shape": Shape(inputs=4, outputs=2), "activation": Activations.RELU}],
+        hyper_parameters=hp,
+    )
+    assert net._ptr is not None
+    print("CPU test OK")
 
 
-pairs = re.findall(r"(<tur>.*?</tur>\s*<eng>)", raw, flags=re.DOTALL)
+def test_gpu_panics():
+    hp = HyperParameters(device_type=DeviceType.GPU, batch_size=4)
+    try:
+        Net(
+            layers=[{"shape": Shape(inputs=4, outputs=2), "activation": Activations.RELU}],
+            hyper_parameters=hp,
+        )
+    except SystemExit as e:
+        print(f"GPU panic caught (SystemExit): {e.code}")
+        return
+    except BaseException as e:
+        print(f"GPU panic caught ({type(e).__name__}): {e}")
+        return
 
-seen_prompts = pairs[:30]
-unseen_prompts = pairs[-50:]
+    raise AssertionError("Expected panic when creating GPU network on CPU-only build")
 
 
-CKPTS = {
-    "loss_2.5": Path("/Users/kronnika/Desktop/test/input/neurc-0.5M-ckpt_20261226_175653_2.5_Loss/"),
-    "loss_3.2": Path("/Users/kronnika/Desktop/test/input/neurc-0.5M-3.2-Loss"),
-}
-
-
-results = {}
-for name, path in CKPTS.items():
-    t = Transformer.load_pretrained(str(path))
-
-    outs = []
-    for p in seen_prompts:
-        pred = t.generate(p) if hasattr(t, "generate") else str(p)
-        outs.append({"seen prompt": p, "output": pred})
-    for p in unseen_prompts:
-        pred = t.generate(p) if hasattr(t, "generate") else str(p)
-        outs.append({"unseen prompt": p, "output": pred})
-    results[name] = outs
-
-Path("/Users/kronnika/Desktop/test/report.json").write_text(
-    json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8"
-)
-print(json.dumps(results, ensure_ascii=False, indent=2))
+if __name__ == "__main__":
+    test_cpu()
+    test_gpu_panics()

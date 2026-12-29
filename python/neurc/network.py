@@ -20,6 +20,11 @@ class LayerType(IntEnum):
     FFN = 2
 
 
+class DeviceType(IntEnum):
+    CPU = 0
+    GPU = 1
+
+
 @dataclass
 class HyperParameters:
     batch_size: int = 16
@@ -42,6 +47,7 @@ class HyperParameters:
     prompt_end: str | None = "</pet>"
     answer_start: str | None = "<ast>"
     answer_end: str | None = "</aet>"
+    device_type: DeviceType | None = DeviceType.CPU
 
     def __post_init__(self) -> None:
         if self.hidden_dim is None and self.embed_dim is not None:
@@ -60,13 +66,13 @@ class Shape:
 
 class Net:
     def __init__(self, layers: list | None = None, embedding: Embedding | None = None, hyper_parameters: HyperParameters | None = None) -> None:
-        self._ptr = _neurc.create_network()
+        self.hyper_parameters = hyper_parameters or HyperParameters()
+        self._ptr = _neurc.create_network(self.hyper_parameters.device_type or DeviceType.CPU)
         self._layers = []
         self._batch_size = 0
         self._optimizer = None
         self._last_loss = None
 
-        self.hyper_parameters = hyper_parameters or HyperParameters()
         self._tie_weights = False
         set_num_threads(self.hyper_parameters.number_of_threads)
         seed(self.hyper_parameters.seed)
@@ -162,72 +168,34 @@ class Net:
 
         p = Path(path)
 
-        model_path = str(p / "model").encode("utf-8")
+        model_file = p / "model.neurc"
+        model_path = str(p / "model" if not model_file.exists() else model_file).encode("utf-8")
         hyper_path = p / "hyperparams.neurc"
         render_progress_bar(f"Model: {path}", 1, 3, time.perf_counter() - t0, extra="Loading weights...")
-        ptr = _neurc.load_model(model_path)
+
+        if hyper_path.exists():
+            with open(hyper_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if "device_type" in data and data["device_type"] is not None:
+                data["device_type"] = DeviceType(data["device_type"])
+            hyper_parameters = HyperParameters(**data)
+        else:
+            hyper_parameters = HyperParameters()
+
+        dev_type = hyper_parameters.device_type or DeviceType.CPU
+        hyper_parameters.device_type = dev_type
+
+        ptr = _neurc.load_model(model_path, int(dev_type))
         if not ptr:
             raise FileNotFoundError(path)
 
         net = cls.__new__(cls)
         net._ptr = ptr
+        net.hyper_parameters = hyper_parameters
         net._layers = []
         net._optimizer = None
         net._tie_weights = False
         net._last_loss = None
-
-        render_progress_bar(f"Model: {path}", 2, 3, time.perf_counter() - t0, extra="Loading hyper parameters...")
-        if hyper_path.exists():
-            with open(hyper_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            net.hyper_parameters = HyperParameters(**data)
-        else:
-            net.hyper_parameters = HyperParameters()
-
-        c_net = ptr.contents
-
-        if c_net.embedding:
-            net._embedding = Embedding._from_ptr(c_net.embedding, owns=False)
-            net.needs_input_grad = True
-        else:
-            net._embedding = None
-        render_progress_bar(f"Model: {path}", 3, 3, time.perf_counter() - t0, extra="Loading weights...")
-
-        for i in range(c_net.length):
-            render_progress_bar(f"Model: {path}", i, c_net.length, time.perf_counter() - t0, extra="Loading layers...")
-            node = c_net.layers[i].contents
-            l_type = LayerType(node.type)
-
-            if l_type == LayerType.DENSE:
-                l = node.dense.contents
-                net._layers.append({
-                    'shape': Shape(inputs=l.input_count, outputs=l.output_count),
-                    'activation': Activations(l.activation),
-                    'type': l_type
-                })
-                if getattr(l, "is_tied", False):
-                    net._tie_weights = True
-            elif l_type == LayerType.ATTENTION:
-                l = node.attention.contents
-                net._layers.append({
-                    'shape': Shape(embed_dim=l.embed_dim, seq_len=l.seq_len, num_heads=l.num_heads),
-                    'activation': Activations(l.activation),
-                    'type': l_type
-                })
-            elif l_type == LayerType.FFN:
-                l = node.ffn.contents
-                net._layers.append({
-                    'shape': Shape(embed_dim=l.embed_dim, hidden_dim=l.hidden_dim, seq_len=l.seq_len),
-                    'activation': Activations(l.activation),
-                    'type': l_type
-                })
-        if net._embedding is not None and net.hyper_parameters.context_len is not None:
-            net.batch_size = net.hyper_parameters.batch_size * net.hyper_parameters.context_len
-        else:
-            net.batch_size = net.hyper_parameters.batch_size
-        render_progress_bar(f"Model: {path}", c_net.length+3, c_net.length+3,
-                            time.perf_counter() - t0, extra="Model Loaded!", done=True)
-        return net
 
     def save_model(self, path: str) -> None:
         t0 = time.perf_counter()
