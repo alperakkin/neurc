@@ -2,6 +2,10 @@ CC        = gcc
 NVCC      = nvcc
 CUDA     ?= 0
 
+CUDA_DIR     ?= /usr/local/cuda
+CUDA_INC      = -I$(CUDA_DIR)/include
+CUDA_LDFLAGS  = -L$(CUDA_DIR)/lib64 -Wl,-rpath,$(CUDA_DIR)/lib64
+
 UNAME_S := $(shell uname -s)
 
 ifeq ($(UNAME_S),Darwin)
@@ -37,27 +41,29 @@ SHARED     = $(PYTHON_DIR)/libneurc.so
 MAIN     = $(SRC_DIR)/main.c
 SRCS     = $(filter-out $(MAIN),$(wildcard $(SRC_DIR)/*.c))
 OBJS     = $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(SRCS))
-CU_SRCS  = $(wildcard $(SRC_DIR)/*.cu)
-CU_OBJS  = $(patsubst $(SRC_DIR)/%.cu,$(BUILD_DIR)/%.cu.o,$(CU_SRCS))
-DEPS     = $(OBJS:.o=.d) $(CU_OBJS:.o=.d) $(BUILD_DIR)/main.d
+CU_SRCS  = $(wildcard $(SRC_DIR)/*.cu $(SRC_DIR)/cuda/*.cu)
+CU_OBJS  = $(patsubst %.cu,$(BUILD_DIR)/%.cu.o,$(CU_SRCS))
+DEPS     = $(OBJS:.o=.d) $(CU_OBJS:.cu.o=.cu.d) $(BUILD_DIR)/main.d
 LIB      = $(BUILD_DIR)/libneurc.a
 BIN      = $(BUILD_DIR)/neurc
 
 ifeq ($(CUDA),1)
-    CFLAGS     += -DNEURC_CUDA_IMPLEMENTATION
-    DEBUG_FLAGS += -DNEURC_CUDA_IMPLEMENTATION
-    NVCCFLAGS   = -O3 -Xcompiler -fPIC -Iinclude -MMD -MP
-    CUDA_LIBS   = -lcudart -lcublas
-    ALL_OBJS    = $(OBJS) $(CU_OBJS)
+    CFLAGS      += -DNEURC_CUDA_IMPLEMENTATION $(CUDA_INC)
+    DEBUG_FLAGS += -DNEURC_CUDA_IMPLEMENTATION $(CUDA_INC)
+    NVCC         = $(CUDA_DIR)/bin/nvcc
+    NVCCFLAGS    = -O3 -Xcompiler -fPIC -Iinclude $(CUDA_INC) -MMD -MP
+    CUDA_LIBS    = -lcudart -lcublas
+    ALL_OBJS     = $(OBJS) $(CU_OBJS)
 else
-    CUDA_LIBS   =
-    ALL_OBJS    = $(OBJS)
+    CUDA_LDFLAGS =
+    CUDA_LIBS    =
+    ALL_OBJS     = $(OBJS)
 endif
 
 all: $(BIN)
 
 $(BIN): $(BUILD_DIR)/main.o $(LIB)
-	$(CC) $< $(LIB) $(LDFLAGS) $(CUDA_LIBS) $(LDLIBS) -o $@
+	$(CC) $< $(LIB) $(LDFLAGS) $(CUDA_LDFLAGS) $(CUDA_LIBS) $(LDLIBS) -o $@
 
 $(LIB): $(ALL_OBJS)
 	ar rcs $@ $^
@@ -65,7 +71,8 @@ $(LIB): $(ALL_OBJS)
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%.cu.o: $(SRC_DIR)/%.cu | $(BUILD_DIR)
+$(BUILD_DIR)/%.cu.o: %.cu
+	@mkdir -p $(dir $@)
 	$(NVCC) $(NVCCFLAGS) -c $< -o $@
 
 $(BUILD_DIR):
@@ -82,7 +89,7 @@ debug-run: debug
 	./$(BIN)
 
 shared: $(ALL_OBJS)
-	$(CC) $(SHARED_FLAG) $(ALL_OBJS) $(LDFLAGS) $(CUDA_LIBS) $(LDLIBS) -o $(SHARED)
+	$(CC) $(SHARED_FLAG) $(ALL_OBJS) $(LDFLAGS) $(CUDA_LDFLAGS) $(CUDA_LIBS) $(LDLIBS) -o $(SHARED)
 
 clean:
 	rm -rf $(BUILD_DIR)
