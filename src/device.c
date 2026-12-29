@@ -20,6 +20,7 @@ void gpu_free_device()
     panic("GPU device could not be found", NEURC_CUDA_ERROR);
 #endif
 
-    cuda_reset();
-    
+    if (cuda_reset() != 0) {
+        panic("Failed to reset CUDA device", NEURC_CUDA_ERROR);
+    }
 }

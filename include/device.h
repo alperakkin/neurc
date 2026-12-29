@@ -8,7 +8,7 @@ typedef enum {
 } DeviceType;
 
 extern int cuda_init(void);
-extern void cuda_reset(void);
+extern int cuda_reset(void);
 
 void gpu_init_device();
 void gpu_free_device()

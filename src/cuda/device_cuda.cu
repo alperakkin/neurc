@@ -27,4 +27,10 @@ int cuda_init(void)
     return 0;
 }
 
+    int cuda_reset(void)
+    {
+        cudaError_t err = cudaDeviceReset();
+        return (err == cudaSuccess) ? 0 : -1;
+    }
+
 }
