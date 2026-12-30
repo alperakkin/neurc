@@ -6,19 +6,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#ifdef NEURC_CUDA_IMPLEMENTATION
-void cuda_mat_alloc_device(Matrix *m);
-void cuda_mat_free(Matrix *m);
-void cuda_mat_h2d(Matrix *m);
-void cuda_mat_d2h(Matrix *m);
-int cuda_sgemm_row_major(
-    int M, int N, int K,
-    float alpha,
-    const float *d_A,
-    const float *d_B,
-    float beta,
-    float *d_C);
-#endif
 
 typedef float m_float;
 
@@ -32,6 +19,34 @@ typedef struct {
     #endif
 } Matrix;
 
+
+#ifdef NEURC_CUDA_IMPLEMENTATION
+void cuda_mat_alloc_device(Matrix *m);
+void cuda_mat_free(Matrix *m);
+void cuda_mat_h2d(Matrix *m);
+void cuda_mat_d2h(Matrix *m);
+int cuda_sgemm_row_major(
+    int M, int N, int K,
+    float alpha,
+    const float *d_A,
+    const float *d_B,
+    float beta,
+    float *d_C);
+int cuda_sgemm_row_major_nt(
+    int M, int N, int K,
+    float alpha,
+    const float *d_A,
+    const float *d_B,
+    float beta,
+    float *d_C);
+int cuda_sgemm_row_major_tn(
+    int M, int N, int K,
+    float alpha,
+    const float *d_A,
+    const float *d_B,
+    float beta,
+    float *d_C);
+#endif
 
 
 
