@@ -22,9 +22,16 @@ typedef enum {
     NEURC_FILE_ERROR,
     NEURC_INDEX_ERROR,
     NEURC_CUDA_ERROR
-    
 } ErrorTypes;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 NEURC_NORETURN void panic(const char* function_name, ErrorTypes err);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
