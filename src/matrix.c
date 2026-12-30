@@ -70,8 +70,15 @@ void random_fill(Matrix *m, m_float min, m_float max)
 void mat_destroy(Matrix *m)
 {
     if(m == NULL)  return;
+
+    #ifdef NEURC_CUDA_IMPLEMENTATION
+    cuda_mat_free(m);
+    #endif
+
     free(m->data);
     free(m);
+
+
 
 }
 
@@ -214,13 +221,31 @@ void matmul_at_b(const Matrix *a, const Matrix *b, Matrix *result)
 
     assert_shape(b->row_size, (uint32_t)K);
     assert_matrix_size(result, (uint32_t)M, (uint32_t)N);
+    #ifdef NEURC_CUDA_IMPLEMENTATION
+    void *handle = cuda_get_cublas_handle();
+    if (handle != NULL) {
+        cuda_mat_h2d((Matrix *)a);
+        cuda_mat_h2d((Matrix *)b);
+        cuda_mat_alloc_device(result);
+        int success = cuda_sgemm_row_major_tn(
+            M, N, K,
+            1.0f,
+            a->gpu_data, b->gpu_data,
+            0.0f,
+            result->gpu_data
+        );
+        if (success != 0) panic("CUDA matmul_at_b failed", NEURC_CUDA_ERROR);
+        cuda_mat_d2h(result);
+        return;
+    }
+    #endif
 
     cblas_sgemm(
         CblasRowMajor, CblasTrans, CblasNoTrans,
         M, N, K,
         1.0f,
-        a->data, M,  
-        b->data, N, 
+        a->data, K,
+        b->data, N,
         0.0f,
         result->data, N
     );
@@ -239,6 +264,25 @@ void matmul_a_bt(const Matrix *a, const Matrix *b, Matrix *result)
     assert_shape(b->col_size , (uint32_t)K);
     assert_matrix_size(result, (uint32_t)M, (uint32_t)N);
 
+    #ifdef NEURC_CUDA_IMPLEMENTATION
+    void *handle = cuda_get_cublas_handle();
+    if (handle != NULL) {
+        cuda_mat_h2d((Matrix *)a);
+        cuda_mat_h2d((Matrix *)b);
+        cuda_mat_alloc_device(result);
+        int success = cuda_sgemm_row_major_nt(
+            M, N, K,
+            1.0f,
+            a->gpu_data, b->gpu_data,
+            0.0f,
+            result->gpu_data
+        );
+        if (success != 0) panic("CUDA matmul_a_bt failed", NEURC_CUDA_ERROR);
+        cuda_mat_d2h(result);
+        return;
+    }
+    #endif
+
     cblas_sgemm(
         CblasRowMajor, CblasNoTrans, CblasTrans,
         M, N, K,
@@ -250,7 +294,7 @@ void matmul_a_bt(const Matrix *a, const Matrix *b, Matrix *result)
     );
 }
 
-void matmul(const Matrix *a, const Matrix *b, Matrix *result)
+void matmul(const Matrix *a,const Matrix *b, Matrix *result)
 {
     assert_matrix_is_allocated(a);
     assert_matrix_is_allocated(b);
@@ -262,6 +306,26 @@ void matmul(const Matrix *a, const Matrix *b, Matrix *result)
     const int K = (int)a->col_size;
     const int N = (int)b->col_size;
 
+    #ifdef NEURC_CUDA_IMPLEMENTATION
+    void *handle = cuda_get_cublas_handle();
+    if (handle != NULL) {
+        cuda_mat_h2d((Matrix *)a);
+        cuda_mat_h2d((Matrix *)b);
+        cuda_mat_alloc_device(result);
+        int success = cuda_sgemm_row_major(
+            M, N, K,
+            1.0f,
+            a->gpu_data, b->gpu_data,
+            0.0f,
+            result->gpu_data
+        );
+        if (success != 0) panic("CUDA matmul failed", NEURC_CUDA_ERROR);
+        cuda_mat_d2h(result);
+        return;
+    }
+    #endif
+
+
     
     cblas_sgemm(
         CblasRowMajor, CblasNoTrans, CblasNoTrans,
@@ -272,6 +336,8 @@ void matmul(const Matrix *a, const Matrix *b, Matrix *result)
         0.0f,
         result->data, N
     );
+
+
 }
 
 void transpose(const Matrix *a, Matrix *result)

@@ -50,6 +50,15 @@ class Matrix:
         if not isinstance(other, Matrix):
             return NotImplemented
 
+        m, k_a = self.shape
+        k_b, n = other.shape
+        if k_a != k_b:
+            raise ValueError(f"Matmul shape mismatch: {self.shape} @ {other.shape}")
+
+        out = Matrix((m, n))
+        _neurc.matmul(self._ptr, other._ptr, out._ptr)
+        return out
+
     def __repr__(self) -> str:
         return f"Matrix (shape={self.shape})"
 

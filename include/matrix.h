@@ -4,7 +4,21 @@
 
 
 #include <stdint.h>
+#include <stdbool.h>
 
+#ifdef NEURC_CUDA_IMPLEMENTATION
+void cuda_mat_alloc_device(Matrix *m);
+void cuda_mat_free(Matrix *m);
+void cuda_mat_h2d(Matrix *m);
+void cuda_mat_d2h(Matrix *m);
+int cuda_sgemm_row_major(
+    int M, int N, int K,
+    float alpha,
+    const float *d_A,
+    const float *d_B,
+    float beta,
+    float *d_C);
+#endif
 
 typedef float m_float;
 
@@ -12,6 +26,10 @@ typedef struct {
     m_float *data; //  col_size * i + j
     uint32_t row_size;
     uint32_t col_size;
+    #ifdef NEURC_CUDA_IMPLEMENTATION
+    m_float *gpu_data;
+    bool on_gpu;
+    #endif
 } Matrix;
 
 
