@@ -21,6 +21,10 @@ typedef struct {
 
 
 #ifdef NEURC_CUDA_IMPLEMENTATION
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void cuda_mat_alloc_device(Matrix *m);
 void cuda_mat_free(Matrix *m);
 void cuda_mat_h2d(Matrix *m);
@@ -46,8 +50,11 @@ int cuda_sgemm_row_major_tn(
     const float *d_B,
     float beta,
     float *d_C);
-#endif
 
+#ifdef __cplusplus
+}
+#endif
+#endif
 
 
 Matrix *mat_create(uint32_t rows, uint32_t cols, const m_float* data);
