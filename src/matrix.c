@@ -223,6 +223,9 @@ void matmul_at_b(const Matrix *a, const Matrix *b, Matrix *result)
     assert_matrix_size(result, (uint32_t)M, (uint32_t)N);
     #ifdef NEURC_CUDA_IMPLEMENTATION
     void *handle = cuda_get_cublas_handle();
+    if (handle == NULL)
+        fprintf(stderr, "[neurc] WARNING: cublas handle is NULL, falling back to CPU cblas_sgemm\n");
+
     if (handle != NULL) {
         cuda_mat_h2d((Matrix *)a);
         cuda_mat_h2d((Matrix *)b);
@@ -266,6 +269,9 @@ void matmul_a_bt(const Matrix *a, const Matrix *b, Matrix *result)
 
     #ifdef NEURC_CUDA_IMPLEMENTATION
     void *handle = cuda_get_cublas_handle();
+    if (handle == NULL)
+        fprintf(stderr, "[neurc] WARNING: cublas handle is NULL, falling back to CPU cblas_sgemm\n");
+
     if (handle != NULL) {
         cuda_mat_h2d((Matrix *)a);
         cuda_mat_h2d((Matrix *)b);
@@ -308,6 +314,9 @@ void matmul(const Matrix *a,const Matrix *b, Matrix *result)
 
     #ifdef NEURC_CUDA_IMPLEMENTATION
     void *handle = cuda_get_cublas_handle();
+    if (handle == NULL)
+        fprintf(stderr, "[neurc] WARNING: cublas handle is NULL, falling back to CPU cblas_sgemm\n");
+
     if (handle != NULL) {
         cuda_mat_h2d((Matrix *)a);
         cuda_mat_h2d((Matrix *)b);
