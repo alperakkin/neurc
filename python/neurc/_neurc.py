@@ -29,12 +29,22 @@ def _bind(name, restype, argtypes):
     return module
 
 
+HAS_CUDA = hasattr(lib, "cuda_get_cublas_handle")
+
+
 class CMatrix(Structure):
     _fields_ = [
         ("data", M_FLOAT_P),
         ("row_size", UINT32),
         ("col_size", UINT32),
-    ]
+    ] + (
+        [
+            ("gpu_data", M_FLOAT_P),
+            ("on_gpu", BOOL),
+        ]
+        if HAS_CUDA
+        else []
+    )
 
 
 CMATRIX_P = POINTER(CMatrix)
@@ -270,6 +280,13 @@ mat_gather_embed = _bind("mat_gather_embed", None, (CMATRIX_P, CMATRIX_P, UINT32
 # void mat_scatter_add_embed(const Matrix *dOut, Matrix *dTable, const uint32_t *indices, uint32_t count);
 mat_scatter_add_embed = _bind("mat_scatter_add_embed", None,
                               (CMATRIX_P, CMATRIX_P, UINT32_P, UINT32))
+# void matmul(const Matrix *a, const Matrix *b, Matrix *result);
+matmul = _bind("matmul", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
+# void matmul_a_bt(const Matrix *a, const Matrix *b, Matrix *result);
+matmul_a_bt = _bind("matmul_a_bt", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
+# void matmul_at_b(const Matrix *a, const Matrix *b, Matrix *result);
+matmul_at_b = _bind("matmul_at_b", None, (CMATRIX_P, CMATRIX_P, CMATRIX_P))
+
 
 # Network Methods
 # Network *create_network(DeviceType device_type);
