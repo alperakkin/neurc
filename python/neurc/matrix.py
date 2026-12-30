@@ -75,10 +75,42 @@ class Matrix:
         return (self._ptr.contents.row_size, self._ptr.contents.col_size)
 
     def to_numpy(self) -> np.ndarray:
-        return np.ctypeslib.as_array(self._ptr.contents.data, shape=self.shape).copy()
+        ptr = getattr(self, "_ptr", None)
+        if not ptr:
+            return np.empty(self.shape, dtype=NP_M_FLOAT)
+        contents = ptr.contents
+        return np.ctypeslib.as_array(contents.data, shape=self.shape).copy()
+
+    def matmul_a_bt(self, other: "Matrix") -> "Matrix":
+        if not isinstance(other, Matrix):
+            return NotImplemented
+        m, k_a = self.shape
+        n, k_b = other.shape
+        if k_a != k_b:
+            raise ValueError(f"matmul_a_bt shape mismatch: {self.shape} vs {other.shape}")
+        out = Matrix((m, n))
+        _neurc.matmul_a_bt(self._ptr, other._ptr, out._ptr)
+        return out
+
+    def matmul_at_b(self, other: "Matrix") -> "Matrix":
+        if not isinstance(other, Matrix):
+            return NotImplemented
+        k_a, m = self.shape
+        k_b, n = other.shape
+        if k_a != k_b:
+            raise ValueError(f"matmul_at_b shape mismatch: {self.shape} vs {other.shape}")
+        out = Matrix((m, n))
+        _neurc.matmul_at_b(self._ptr, other._ptr, out._ptr)
+        return out
 
     def __del__(self):
         ptr = getattr(self, "_ptr", None)
         if ptr and getattr(self, "_owns", False):
-            _neurc.mat_destroy(ptr)
-            self._ptr = None
+            destroy = getattr(_neurc, "mat_destroy", None)
+            if destroy is not None:
+                try:
+                    destroy(ptr)
+                except Exception:
+                    pass
+        self._ptr = None
+        self._owns = False
