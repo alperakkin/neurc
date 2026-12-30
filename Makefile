@@ -51,7 +51,7 @@ ifeq ($(CUDA),1)
     CFLAGS      += -DNEURC_CUDA_IMPLEMENTATION $(CUDA_INC)
     DEBUG_FLAGS += -DNEURC_CUDA_IMPLEMENTATION $(CUDA_INC)
     NVCC         = $(CUDA_DIR)/bin/nvcc
-    NVCCFLAGS    = -O3 -Xcompiler -fPIC -Iinclude $(CUDA_INC) -MMD -MP
+    NVCCFLAGS    = -O3 -DNEURC_CUDA_IMPLEMENTATION -Xcompiler -fPIC -Iinclude $(CUDA_INC) -MMD -MP
     CUDA_LIBS    = -lcudart -lcublas
     ALL_OBJS     = $(OBJS) $(CU_OBJS)
 else
