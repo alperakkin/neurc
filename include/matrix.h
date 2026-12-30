@@ -24,7 +24,7 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
-
+void *cuda_get_cublas_handle(void);
 void cuda_mat_alloc_device(Matrix *m);
 void cuda_mat_free(Matrix *m);
 void cuda_mat_h2d(Matrix *m);
