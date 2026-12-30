@@ -373,3 +373,10 @@ embedding_step = _bind("embedding_step", None, (CEMBEDDING_P, COPTIMIZER_P, UINT
 print_network = _bind("print_network", None, (CNETWORK_P, UINT32, UINT32, M_FLOAT, DOUBLE))
 training_ui_init = _bind("training_ui_init", None, None)
 training_ui_finish = _bind("training_ui_finish", None, None)
+
+
+# CUDA
+# void gpu_init_device()
+gpu_init_device = _bind("gpu_init_device", UINT32, ())
+# void gpu_free_device()
+gpu_free_device = _bind("gpu_free_device", None, ())
