@@ -5,6 +5,27 @@
 
 static cublasHandle_t g_cublas_handle = nullptr;
 
+
+static cudaEvent_t g_ev_start = nullptr;
+static cudaEvent_t g_ev_stop  = nullptr;
+static double g_prof_alloc_ms = 0.0;
+static double g_prof_h2d_ms   = 0.0;
+static double g_prof_sgemm_ms = 0.0;
+static double g_prof_free_ms  = 0.0;
+static int    g_prof_calls    = 0;
+
+static void prof_ensure_events(void) {
+    if (!g_ev_start) cudaEventCreate(&g_ev_start);
+    if (!g_ev_stop)  cudaEventCreate(&g_ev_stop);
+}
+
+static float prof_elapsed_ms(void) {
+    float ms = 0.0f;
+    cudaEventSynchronize(g_ev_stop);
+    cudaEventElapsedTime(&ms, g_ev_start, g_ev_stop);
+    return ms;
+}
+
 extern "C" {
 
 void *cuda_get_cublas_handle(void) {
