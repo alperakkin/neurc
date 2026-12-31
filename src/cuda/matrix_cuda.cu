@@ -145,4 +145,12 @@ void cuda_mat_invalidate_gpu(Matrix *m)
     m->on_gpu = false;
 }
 
+void cuda_mat_sync_host(Matrix *m)
+{
+    if (!m) return;
+    if (m->gpu_data != nullptr && m->on_gpu) {
+        cuda_mat_d2h(m);
+    }
+}
+
 } 

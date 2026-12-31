@@ -75,11 +75,11 @@ class Matrix:
         return (self._ptr.contents.row_size, self._ptr.contents.col_size)
 
     def to_numpy(self) -> np.ndarray:
-        ptr = getattr(self, "_ptr", None)
-        if not ptr:
-            return np.empty(self.shape, dtype=NP_M_FLOAT)
-        contents = ptr.contents
-        return np.ctypeslib.as_array(contents.data, shape=self.shape).copy()
+        if _neurc.HAS_CUDA and getattr(_neurc, "cuda_mat_sync_host", None) is not None:
+            _neurc.cuda_mat_sync_host(self._ptr)
+
+        arr = np.ctypeslib.as_array(self._ptr.contents.data, shape=self.shape)
+        return np.array(arr, copy=True)
 
     def matmul_a_bt(self, other: "Matrix") -> "Matrix":
         if not isinstance(other, Matrix):

@@ -51,6 +51,7 @@ int cuda_sgemm_row_major_tn(
     float beta,
     float *d_C);
 void cuda_mat_invalidate_gpu(Matrix *m);
+void cuda_mat_sync_host(Matrix *m);
 
 #ifdef __cplusplus
 }
