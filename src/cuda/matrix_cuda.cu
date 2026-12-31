@@ -120,6 +120,7 @@ void cuda_mat_h2d(Matrix *m)
 {
     if (!m || m->data == nullptr) panic("Matrix is not allocated for CUDA device", NEURC_ALLOC_ERROR);
     if (m->col_size == 0 || m->row_size == 0) return;
+    if (m->on_gpu && m->gpu_data != nullptr) return;
     if (!m->gpu_data) cuda_mat_alloc_device(m);
     size_t bytes = (size_t)m->row_size * (size_t)m->col_size * sizeof(m_float);
     cudaError_t err = cudaMemcpy(m->gpu_data, m->data, bytes, cudaMemcpyHostToDevice);
@@ -135,6 +136,12 @@ void cuda_mat_d2h(Matrix *m)
     size_t bytes = (size_t)m->row_size * (size_t)m->col_size * sizeof(m_float);
     cudaError_t err = cudaMemcpy(m->data, m->gpu_data, bytes, cudaMemcpyDeviceToHost);
     if (err) panic("CUDA memory could not be copied to Matrix", NEURC_CUDA_ERROR);
+   
+}
+
+void cuda_mat_invalidate_gpu(Matrix *m)
+{
+    if (!m) return;
     m->on_gpu = false;
 }
 

@@ -50,6 +50,7 @@ int cuda_sgemm_row_major_tn(
     const float *d_B,
     float beta,
     float *d_C);
+void cuda_mat_invalidate_gpu(Matrix *m);
 
 #ifdef __cplusplus
 }
